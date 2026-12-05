@@ -77,6 +77,8 @@
 | 11-27 | RDS 密碼用 Secrets Manager（`ManageMasterUserPassword`）；EC2 t3.small、RDS db.t3.micro；ElastiCache 開發時單一節點 | 第二段實作時採用；已實測可用 |
 | 11-27 | 加上 Secrets Manager interface endpoint（runtime stack） | Lambda 在資料子網路沒有對外路由；不把密碼放進環境變數 |
 | 11-27 | 測試通過後由 Claude 自己 squash and merge 並繼續；AWS 建立／刪除仍要先同意 | 組長授權；放寬 AWS 審核的部分被權限系統擋下 |
+| 12-05 | 照 spec、不加功能、盡可能簡單 | 組長要求 |
+| 12-05 | 告警只留 5 個；不訂閱 email | 簡單；告警在 CloudWatch／dashboard 看 |
 
 ---
 
@@ -131,6 +133,17 @@
   - 使用者授權「測試通過後自己 squash and merge 並繼續」，已寫進 CLAUDE.md
   - 「AWS 建立／刪除不用先問」這一項被權限系統擋下，維持「建立前先列出資源與費用、等同意」
 
+### 2026-12-05 runtime 第三段：監控（`infra/monitoring`）
+- 組長要求：照 spec、不加功能、盡可能簡單
+- `base.yaml`：新增告警用的 SNS topic `savebite-alarms`，email 用參數 `AlarmEmail` 帶入（不寫進 git）。組長決定**不訂閱 email**
+- `runtime.yaml`：
+  - EC2 安裝 CloudWatch agent，把 uvicorn 輸出和開機日誌送到 `/savebite/app`；logrotate 輪替
+  - 只留 5 個關鍵告警：主機不健康、HTTP 5xx、RDS CPU、Lambda 錯誤、DLQ 有訊息
+  - dashboard `savebite`、Auto Scaling 群組指標
+- dashboard 標題和告警說明用英文，因為 Description 類欄位實測中文會變成「?」
+- 這段期間 Lab 憑證過期（8 天沒開 Lab），組長重新貼上後繼續
+- scratchpad 裡的 cfn-lint venv 被部分清除，改建新的 venv 檢查
+
 ---
 
 ## 4. 驗證與實驗
@@ -183,6 +196,16 @@
 - 從建立到刪除完成約 55 分鐘，費用約 $0.18
 - 結果寫進 CONSOLE_SETUP.md §8、ARCHITECTURE.md §4、§11
 
+### 2026-12-05 監控測試 ✅
+- 建立 13 分 42 秒；5 個告警、dashboard、log group 都建立
+- 應用日誌：兩台的 `app`、`userdata` 串流都進到 `/savebite/app`；**日誌裡沒有密碼**
+- **停掉一台的服務**：ALB 33 秒後判定不健康 → Auto Scaling 2 分 19 秒後換機 → 3 分 50 秒恢復成 2 台；告警在停掉後約 3.5 分鐘觸發，並送到 SNS
+- 發現：
+  - ALB 指標有約 3 分鐘延遲，告警只適合事後通知，實驗的中斷秒數要用壓測工具量
+  - 建立 stack 或換機時會短暫觸發一次「主機不健康」，屬於正常現象，只寫進文件，不調整告警
+- 刪除 25 分鐘；4 分鐘後檢查無任何殘留；從建立到刪除約 50 分鐘，費用約 $0.16
+- 結果寫進 CONSOLE_SETUP.md §8、ARCHITECTURE.md §4.2、§11
+
 ---
 
 ## 5. Git 與工作流程
@@ -201,7 +224,8 @@
 | 11-27 | 合併 PR #1、#2（用 merge commit；之後建議改用 squash） | `e9586fe`、`b74fbe6` |
 | 11-27 | A1 本機開發骨架 | `feat/backend-skeleton` → PR #3（squash 合併 `a886d49`） |
 | 11-27 | runtime 第一段 | `infra/runtime-compute` → PR #4（squash 合併 `38b7aa8`） |
-| 11-27 | runtime 第二段 | `infra/runtime-data` |
+| 11-27 | runtime 第二段 | `infra/runtime-data` → PR #5（squash 合併 `cf4c467`） |
+| 12-05 | runtime 第三段：監控 | `infra/monitoring` |
 
 ---
 
@@ -246,7 +270,7 @@
 - [x] runtime 第一段：NAT、ALB、Auto Scaling（已測試並刪除）
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
-- [ ] 監控（第三段）：CloudWatch agent（應用日誌）、告警（ALB 5xx、UnHealthyHostCount、RDS、DLQ）、dashboard
+- [x] 監控（第三段）：應用日誌、5 個告警、dashboard（已測試並刪除）
 - [ ] 部署與刪除 runtime 的腳本
 - [ ] Lambda 正式程式（**A 組員**）：替換 `savebite-release` 的佔位程式，沿用現有的重試、DLQ、觸發設定
 - [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），和 A 討論 migration 時一起處理

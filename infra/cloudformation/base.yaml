@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 # SaveBite 基礎 stack（免費或幾乎免費，常駐）：Cognito user pool 與
-# public app client、S3 照片 bucket、新貼文 Email 通知的 SNS topic、
+# public app client、S3 照片與部署檔 bucket、新貼文通知與告警通知的 SNS topic、
 # SQS 失敗佇列（DLQ），以及 EventBridge Scheduler 的 schedule group。
 #
 # 注意：模板與參數的 Description 要維持英文。實測 CloudFormation 會把
@@ -24,6 +24,16 @@ Parameters:
     Type: Number
     Default: 30
     MinValue: 1
+  AlarmEmail:
+    # 收 CloudWatch 告警的 email。部署時用參數帶入，不寫進 git；留空就不建立訂閱。
+    # 訂閱後 SNS 會寄確認信，要點連結才會開始收到告警。
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+    Description: Email address for CloudWatch alarm notifications (leave empty for no subscription).
+
+Conditions:
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
 
 Resources:
   # ---------- Cognito ----------
@@ -140,7 +150,23 @@ Resources:
             Prefix: releases/
             ExpirationInDays: 60
 
-  # ---------- SNS ----------
+  # ---------- SNS：告警通知（給組員，和使用者的新貼文通知分開） ----------
+  # 放在 base（常駐），email 只要確認一次；runtime 每次重建都沿用。
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: savebite-alarms
+      DisplayName: SaveBite Alarms
+
+  AlarmEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlarmEmail
+    Properties:
+      TopicArn: !Ref AlarmTopic
+      Protocol: email
+      Endpoint: !Ref AlarmEmail
+
+  # ---------- SNS：新貼文 Email 通知（給使用者） ----------
   NewListingTopic:
     Type: AWS::SNS::Topic
     Properties:
@@ -179,6 +205,9 @@ Outputs:
   ArtifactBucketName:
     Value: !Ref ArtifactBucket
     Export: { Name: !Sub "${AWS::StackName}-ArtifactBucket" }
+  AlarmTopicArn:
+    Value: !Ref AlarmTopic
+    Export: { Name: !Sub "${AWS::StackName}-AlarmTopicArn" }
   NewListingTopicArn:
     Value: !Ref NewListingTopic
     Export: { Name: !Sub "${AWS::StackName}-NewListingTopicArn" }
