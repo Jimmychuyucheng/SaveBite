@@ -204,6 +204,14 @@
   - ALB 指標有約 3 分鐘延遲，告警只適合事後通知，實驗的中斷秒數要用壓測工具量
   - 建立 stack 或換機時會短暫觸發一次「主機不健康」，屬於正常現象，只寫進文件，不調整告警
 - 刪除 25 分鐘；4 分鐘後檢查無任何殘留；從建立到刪除約 50 分鐘，費用約 $0.16
+
+### 2026-12-05 runtime 部署與刪除腳本（`infra/runtime-scripts`）
+- `scripts/runtime-up.sh`：打包目前 commit 的後端 → `aws cloudformation deploy`（不存在就建立、存在就更新）→ 印出網站與 dashboard 網址；參數可覆寫，例如 `NatGatewayCount=2 RdsMultiAz=true`
+- `scripts/runtime-down.sh`：刪除 stack，並確認 NAT、EC2、RDS、Redis、ALB 都不存在
+- `scripts/common.sh`：共用的 profile、region、身分檢查；`package-backend.sh` 改用它
+- 用內建的 `cloudformation deploy`，不自己寫建立或更新的判斷，保持簡單
+- 驗證：`bash -n`、shellcheck 通過；`runtime-down.sh` 在 stack 不存在時正確結束；身分檢查在 default profile（另一個帳號）時正確停止
+- **還沒做完整的建立／刪除測試**（要花錢），等下次部署時一併驗證
 - 結果寫進 CONSOLE_SETUP.md §8、ARCHITECTURE.md §4.2、§11
 
 ---
@@ -225,7 +233,8 @@
 | 11-27 | A1 本機開發骨架 | `feat/backend-skeleton` → PR #3（squash 合併 `a886d49`） |
 | 11-27 | runtime 第一段 | `infra/runtime-compute` → PR #4（squash 合併 `38b7aa8`） |
 | 11-27 | runtime 第二段 | `infra/runtime-data` → PR #5（squash 合併 `cf4c467`） |
-| 12-05 | runtime 第三段：監控 | `infra/monitoring` |
+| 12-05 | runtime 第三段：監控 | `infra/monitoring` → PR #6（squash 合併 `43ff931`） |
+| 12-05 | runtime 部署與刪除腳本 | `infra/runtime-scripts` |
 
 ---
 
@@ -271,7 +280,7 @@
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
 - [x] 監控（第三段）：應用日誌、5 個告警、dashboard（已測試並刪除）
-- [ ] 部署與刪除 runtime 的腳本
+- [x] 部署與刪除 runtime 的腳本（靜態檢查通過；完整的建立／刪除流程待下次部署時驗證）
 - [ ] Lambda 正式程式（**A 組員**）：替換 `savebite-release` 的佔位程式，沿用現有的重試、DLQ、觸發設定
 - [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），和 A 討論 migration 時一起處理
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost

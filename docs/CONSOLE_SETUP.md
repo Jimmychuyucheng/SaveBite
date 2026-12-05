@@ -165,36 +165,25 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 
 合計約 **$0.19／小時**（告警每個每月 $0.10，可忽略），建立約 13 到 14 分鐘。**用完當天就刪除。**
 
-### 部署步驟
+### 部署與刪除（用腳本）
+
+前提：已依 §0 設好 `savebite-lab` profile，且 `backend/` 的修改都已 commit。
 
 ```bash
-# 1. 打包已 commit 的 backend/ 並上傳，記下最後一行印出的 AppArtifactKey
-scripts/package-backend.sh
+# 建立（或更新）：打包目前 commit 的 backend/ → 部署 → 印出網站與 dashboard 網址
+scripts/runtime-up.sh                                   # 開發用（NAT 1 個、RDS 單一 AZ）
+scripts/runtime-up.sh NatGatewayCount=2 RdsMultiAz=true # 實驗一、二用
 
-# 2. 建立 stack（開發時 NAT 1 個；實驗一、二改成 NatGatewayCount=2）
-aws cloudformation create-stack --profile savebite-lab --region us-east-1 \
-  --stack-name savebite-runtime \
-  --template-body file://infra/cloudformation/runtime.yaml \
-  --parameters ParameterKey=AppArtifactKey,ParameterValue=<上一步的 key> \
-               ParameterKey=NatGatewayCount,ParameterValue=1 \
-  --tags Key=project,Value=savebite
-aws cloudformation wait stack-create-complete --profile savebite-lab --region us-east-1 \
-  --stack-name savebite-runtime
-
-# 3. 取得 ALB 網址
-aws cloudformation describe-stacks --profile savebite-lab --region us-east-1 \
-  --stack-name savebite-runtime \
-  --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue" --output text
+# 刪除（每次用完都要做），並確認沒有剩下會計費的資源
+scripts/runtime-down.sh
 ```
 
-**換新版本**：commit 後重跑 `package-backend.sh`，再用 `update-stack` 把 `AppArtifactKey` 改成新的 key（其他參數用 `UsePreviousValue=true`）。Auto Scaling 會一次換一台，至少保留一台在服務。
+- `runtime-up.sh`：stack 不存在就建立（約 14 分鐘），已存在就更新成目前 commit 的後端（Auto Scaling 一次換一台，至少保留一台服務）。**更新時沒有指定的參數沿用上一次的值**，例如做完實驗要改回 NAT 1 個，要明確寫 `NatGatewayCount=1`
+- `runtime-down.sh`：刪除約 25 分鐘；結束時檢查 NAT、EC2、RDS、Redis、ALB 都不存在，有剩下會報錯
+- 三個腳本都會先確認身分是 Learner Lab（voclabs），不是就停止
+- 只打包後端不部署：`scripts/package-backend.sh`
 
-**刪除**（每次測完都要做）：
-
-```bash
-aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stack-name savebite-runtime
-aws cloudformation wait stack-delete-complete --profile savebite-lab --region us-east-1 --stack-name savebite-runtime
-```
+腳本內部用的是 `aws cloudformation deploy`／`delete-stack`，需要手動操作時可以參考腳本內容。
 
 ### 參數
 
