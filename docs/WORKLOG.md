@@ -79,6 +79,7 @@
 | 11-27 | 測試通過後由 Claude 自己 squash and merge 並繼續；AWS 建立／刪除仍要先同意 | 組長授權；放寬 AWS 審核的部分被權限系統擋下 |
 | 12-05 | 照 spec、不加功能、盡可能簡單 | 組長要求 |
 | 12-05 | 告警只留 5 個；不訂閱 email | 簡單；告警在 CloudWatch／dashboard 看 |
+| 12-05 | 部署腳本（PR #7）等實驗一部署時再做完整測試，在那之前不合併 | 部署流程已測過三次，腳本只是包裝；不為測腳本另外花錢 |
 
 ---
 
@@ -211,7 +212,7 @@
 - `scripts/common.sh`：共用的 profile、region、身分檢查；`package-backend.sh` 改用它
 - 用內建的 `cloudformation deploy`，不自己寫建立或更新的判斷，保持簡單
 - 驗證：`bash -n`、shellcheck 通過；`runtime-down.sh` 在 stack 不存在時正確結束；身分檢查在 default profile（另一個帳號）時正確停止
-- **還沒做完整的建立／刪除測試**（要花錢），等下次部署時一併驗證
+- **還沒做完整的建立／刪除測試**（要花錢）。組長決定等實驗一部署時一併驗證，PR #7 先不合併
 - 結果寫進 CONSOLE_SETUP.md §8、ARCHITECTURE.md §4.2、§11
 
 ---
