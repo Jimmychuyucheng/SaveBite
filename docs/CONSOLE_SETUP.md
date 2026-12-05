@@ -21,7 +21,7 @@
 |---|---|---|---|
 | `savebite-network` | ✅ `CREATE_COMPLETE` | 2026-11-27 | $0 |
 | `savebite-base` | ✅ `UPDATE_COMPLETE`（11-27 新增 artifacts bucket） | 2026-11-27 | $0（Cognito Essentials 每月 1 萬名活躍使用者內免費） |
-| `savebite-runtime` | ⬜ 目前不存在。第一、二段已在 11-27 測試後刪除（見 §8） | | 第一加第二段約 $0.19／小時 |
+| `savebite-runtime` | ⬜ 目前不存在。三段都已測試並刪除（第一、二段 11-27，第三段 12-05，見 §8） | | 約 $0.19／小時 |
 
 ## 2. savebite-network
 
@@ -79,7 +79,7 @@ aws cloudformation wait stack-create-complete --profile savebite-lab --region us
   --stack-name savebite-base
 ```
 
-參數：`PhotoCorsOrigins=*`（開發期）、`PhotoRetentionDays=30`。
+參數：`PhotoCorsOrigins=*`（開發期）、`PhotoRetentionDays=30`、`AlarmEmail=`（空白，不訂閱告警 email）。更新 base 時，沒有要改的參數用 `UsePreviousValue=true`。
 
 ### 實際 ID
 
@@ -90,6 +90,7 @@ aws cloudformation wait stack-create-complete --profile savebite-lab --region us
 | S3 照片 bucket | `savebite-photos-126811246350` | `arn:aws:s3:::savebite-photos-126811246350` |
 | S3 部署檔 bucket | `savebite-artifacts-126811246350` | 放 `releases/backend-<sha>.tar.gz`，60 天後刪除 |
 | SNS topic | `savebite-new-listings` | `arn:aws:sns:us-east-1:126811246350:savebite-new-listings` |
+| SNS topic（告警） | `savebite-alarms` | `arn:aws:sns:us-east-1:126811246350:savebite-alarms`（目前沒有訂閱） |
 | SQS DLQ | `savebite-dlq`（保留 14 天） | `arn:aws:sqs:us-east-1:126811246350:savebite-dlq` |
 | Scheduler schedule group | `savebite` | |
 
@@ -141,6 +142,8 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 | 2026-11-27 | 上傳 `releases/backend-a886d49fc215.tar.gz`（`main` 的 A1 骨架） |
 | 2026-11-27 | 建立 `savebite-runtime` 第一段（13:23:41–13:27:56 UTC），測試後刪除（13:31:46–13:34:54 UTC），共開約 11 分鐘，費用約 $0.03 |
 | 2026-11-27 | 建立 `savebite-runtime` 第一加第二段（14:29:42–14:43:08 UTC），測試後刪除（15:00:11–15:24:29 UTC），共約 55 分鐘，費用約 $0.18；殘留的 ElastiCache 網路介面與 RDS 自動備份快照在 15:28:54 前由 AWS 自動清除 |
+| 2026-12-05 | 更新 `savebite-base`：新增告警 SNS topic `savebite-alarms`（不訂閱 email） |
+| 2026-12-05 | 建立 `savebite-runtime` 三段（04:19:25–04:33:07 UTC），測試監控後刪除（04:43:42–05:09:13 UTC），共約 50 分鐘，費用約 $0.16；刪除後 4 分鐘檢查無殘留 |
 
 ## 7. Scheduler 與 Lambda 的設定方式（已驗證）
 
@@ -158,7 +161,9 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 - **第一段**：NAT Gateway、ALB、Launch Template、Auto Scaling group（EC2 × 2）
 - **第二段**：RDS PostgreSQL 16.13（密碼由 Secrets Manager 管理）、ElastiCache Redis 7.1、Secrets Manager interface endpoint、Lambda `savebite-release`（目前是佔位程式）、每 5 分鐘的 EventBridge rule `savebite-sweep`
 
-監控（第三段）之後再加。合計約 **$0.19／小時**，建立約 13 到 14 分鐘。**用完當天就刪除。**
+- **第三段**：監控。EC2 應用日誌送 CloudWatch Logs（`/savebite/app`）、5 個告警、dashboard `savebite`
+
+合計約 **$0.19／小時**（告警每個每月 $0.10，可忽略），建立約 13 到 14 分鐘。**用完當天就刪除。**
 
 ### 部署步驟
 
@@ -221,18 +226,40 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 **注意：RDS 管理的密碼預設每 7 天自動輪替一次。** EC2 只在開機時讀一次密碼，如果 runtime stack 開超過 7 天（不應該發生），密碼換掉後要重開 EC2。
 
+### 第三段資源（監控）
+
+| 資源 | 名稱 | 設定 |
+|---|---|---|
+| Log group | `/savebite/app` | 保留 7 天；每台 EC2 兩個串流：`<instance id>/app`（uvicorn 輸出）、`<instance id>/userdata`（開機日誌） |
+| 告警 | `savebite-unhealthy-hosts` | target group 有任何不健康的主機（1 分鐘） |
+| 告警 | `savebite-http-5xx` | ALB 與後端的 5xx 加總，1 分鐘內 ≥ 5 |
+| 告警 | `savebite-rds-cpu` | RDS CPU 5 分鐘平均 > 80% |
+| 告警 | `savebite-release-lambda-errors` | 釋出 Lambda 5 分鐘內有錯誤 |
+| 告警 | `savebite-dlq-not-empty` | `savebite-dlq` 有訊息 |
+| Dashboard | `savebite` | 告警狀態、ALB 請求數與 5xx、回應時間 p50／p95、健康主機數、CPU（EC2／RDS／Redis）、RDS 連線數、Lambda 與 DLQ、最近的應用日誌。網址見 stack output `DashboardUrl` |
+| Auto Scaling 群組指標 | | 1 分鐘（免費），dashboard 與實驗用 |
+
+告警的通知送到 base 的 SNS topic `savebite-alarms`。目前**沒有訂閱 email**（組長決定），要看告警請到 CloudWatch 或 dashboard。之後要收信的話，用 `update-stack` 更新 base，帶入參數 `AlarmEmail`，再點確認信。
+
+**告警的兩個特性（2026-12-05 實測）**：
+- ALB 指標送進 CloudWatch 約有 **3 分鐘延遲**，告警觸發和恢復都會晚約 3 分鐘。告警適合事後通知和記錄，**實驗的中斷秒數要用壓測工具量**
+- 建立 stack 或換機時，新機器在健康檢查通過前會被算成不健康，`savebite-unhealthy-hosts` **會短暫觸發一次，屬於正常現象**
+
 ### EC2 開機流程（user data）
 
-1. `dnf install python3.11 python3.11-pip aws-cfn-bootstrap`
+1. `dnf install python3.11 python3.11-pip aws-cfn-bootstrap amazon-cloudwatch-agent`
 2. 從 artifacts bucket 下載打包檔，解壓到 `/opt/savebite/backend`，建立 venv 並安裝 `requirements.txt`
-3. 從 Secrets Manager 取得 RDS 帳密（經 VPC endpoint），URL 編碼後組成 `DATABASE_URL`。這幾行關閉 `set -x`，所以密碼不會進日誌
-4. 寫入 `/etc/savebite/env`（權限 640，`root:savebite`），內容包含 `DATABASE_URL`、`REDIS_URL`、Cognito、S3、SNS、Lambda、Scheduler 等 13 個環境變數
-5. 建立 systemd 服務 `savebite`（uvicorn，port 8000）
-6. 本機 `/health` 回 200 後，用 `cfn-signal` 回報成功；任何一步失敗就回報失敗
+3. 設定 CloudWatch agent：收集 `/var/log/savebite/app.log` 和開機日誌，送到 `/savebite/app`；用 logrotate 輪替應用日誌
+4. 從 Secrets Manager 取得 RDS 帳密（經 VPC endpoint），URL 編碼後組成 `DATABASE_URL`。這幾行關閉 `set -x`，所以密碼不會進日誌
+5. 寫入 `/etc/savebite/env`（權限 640，`root:savebite`），內容包含 `DATABASE_URL`、`REDIS_URL`、Cognito、S3、SNS、Lambda、Scheduler 等 13 個環境變數
+6. 建立 systemd 服務 `savebite`（uvicorn，port 8000），輸出寫到 `/var/log/savebite/app.log`
+7. 本機 `/health` 回 200 後，用 `cfn-signal` 回報成功；任何一步失敗就回報失敗
 
-除錯：用 Session Manager 連進 EC2（Console → EC2 → 選機器 → Connect → Session Manager），查看：
-- 開機日誌：`sudo cat /var/log/savebite-userdata.log`
-- 服務狀態與日誌：`systemctl status savebite`、`sudo journalctl -u savebite -n 100`
+除錯：
+- **先看 CloudWatch**：log group `/savebite/app`，或 dashboard 最下面的「Recent app logs」
+- 需要進機器時，用 Session Manager 連進 EC2（Console → EC2 → 選機器 → Connect → Session Manager）：
+  - 開機日誌：`sudo cat /var/log/savebite-userdata.log`
+  - 服務狀態與日誌：`systemctl status savebite`、`sudo tail -n 100 /var/log/savebite/app.log`
 
 ### 2026-11-27 第一段測試結果
 
@@ -286,3 +313,30 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 - 從建立到刪除完成共約 55 分鐘，費用約 $0.18
 
 **下次刪除後如果還看到這兩樣**：先等 5 到 10 分鐘再查。ElastiCache 的網路介面沒消失前，`redis-sg` 還在使用中，這時刪除 network stack 會失敗。
+
+### 2026-12-05 第三段（監控）測試結果
+
+建立：04:19:25–04:33:07 UTC（13 分 42 秒）。
+
+| 項目 | 結果 |
+|---|---|
+| 應用日誌 | ✅ 兩台的 `app`、`userdata` 串流都進到 `/savebite/app`；請求紀錄（含刻意製造的 404）、開機日誌、`cfn-signal` 都看得到 |
+| 日誌沒有密碼 | ✅ 搜尋 `postgresql`、`savebite_admin`、`SECRET_JSON=` 都是 0 筆 |
+| 告警 | ✅ 5 個都建立；建立後狀態 OK |
+| dashboard | ✅ 建立，有資料 |
+| 告警觸發測試 | ✅ 見下 |
+
+**用 SSM 停掉一台的 `savebite` 服務（模擬程式當掉）**：
+
+| 時間（UTC） | 事件 |
+|---|---|
+| 04:35:15 | 停掉 `i-0d8a69264db077711` 的服務 |
+| 04:35:48 | ALB 判定不健康（另一台繼續服務） |
+| 04:37:34 | Auto Scaling 依 ELB 健康檢查結果終止它，啟動新機器 |
+| 04:38:49 | `savebite-unhealthy-hosts` 觸發（ALARM），並送到 SNS |
+| 04:39:05 | 新機器 healthy，恢復成 2 台（故障後 3 分 50 秒） |
+| 04:42:49 | 告警恢復 OK |
+
+- 告警觸發和恢復都比實際狀態晚約 3 分鐘（ALB 指標的延遲）
+- 建立 stack 時（04:34:49）告警也短暫觸發一次，原因是新機器在健康檢查期間被算成不健康
+- Auto Scaling 會依 ALB 健康檢查換掉「機器還在、程式當掉」的 EC2（第一段測的是整台機器終止）

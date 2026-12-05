@@ -121,7 +121,7 @@ EventBridge rule（每 5 分鐘，安全網掃描）─→ 同一個 Lambda
 | Cognito | 使用者池，簽發 JWT | 不用 Hosted UI（見 6.8）；public app client（無 client secret）；後端呼叫 Cognito API 登入，API 驗證 JWT 後才放行 |
 | S3 | 食物照片 | 私有 bucket；照片用 presigned URL 由前端直傳、直讀；設 CORS；Lifecycle 清除舊照片（見 6.10） |
 | SNS | 新貼文 Email 通知訂閱者 | 每個訂閱用 filter policy 依 `geohash5`（和 `food_type`）過濾（見 6.9）；經 NAT 呼叫 |
-| CloudWatch | 日誌、監控、告警 | |
+| CloudWatch | 日誌、監控、告警 | EC2 應用日誌由 CloudWatch agent 送到 `/savebite/app`（保留 7 天）；5 個告警（主機不健康、HTTP 5xx、RDS CPU、Lambda 錯誤、DLQ 有訊息）通知 SNS `savebite-alarms`；dashboard `savebite`。都在 runtime stack，隨 stack 刪除 |
 | Cost Explorer | 追蹤花費 | Lab 畫面的預算數字有延遲，要自己常看 |
 | Systems Manager | 連線管理 EC2 | 不開 SSH、不放跳板機；EC2 要掛 LabInstanceProfile；需要 NAT |
 
@@ -605,5 +605,11 @@ docs/                     本文件、CONSOLE_SETUP.md
   - 每 5 分鐘的安全網掃描 rule 準時觸發
   - 詳細數據見 CONSOLE_SETUP.md §8
 - ~~**ElastiCache**：Learner Lab 實際建立時是否可用~~ ✅ 可用（見上）
+- ✅ **監控（2026-12-05 已驗證）**：
+  - 應用日誌進 CloudWatch Logs，日誌裡沒有密碼
+  - 停掉一台的服務後，「主機不健康」告警觸發，Auto Scaling 換機，3 分 50 秒恢復成 2 台
+  - **告警約有 3 分鐘延遲**（ALB 指標），所以實驗的中斷秒數要用壓測工具量
+  - 建立 stack 或換機時會短暫觸發一次「主機不健康」，屬於正常現象
+  - 詳細數據見 CONSOLE_SETUP.md §8
 - **只有 HTTP**：Learner Lab 不能註冊網域，ALB 沒有正式憑證，只能用 HTTP，登入密碼以明文傳輸。課程專案可接受，報告中要列為已知限制
 - 預約保留時間（目前預設 30 分鐘）、每人每次預約上限、未登入輪詢間隔、WebSocket 訂閱格子上限
