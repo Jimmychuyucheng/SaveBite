@@ -13,7 +13,7 @@ frontend/                React（尚未建立）
 lambda/release/          逾時釋出、到期下架、安全網掃描（尚未建立）
 infra/cloudformation/    CloudFormation 模板（network、base、runtime）
 load-tests/              k6 壓測腳本（尚未建立）
-scripts/                 部署、資料匯入、模擬資料（尚未建立）
+scripts/                 部署（runtime-up.sh／runtime-down.sh）、資料匯入與模擬資料（尚未建立）
 docs/                    文件
 docker-compose.yml       本機 PostgreSQL 16 與 Redis 7
 ```
