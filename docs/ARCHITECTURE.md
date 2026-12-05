@@ -1,6 +1,6 @@
 # 惜食地圖：系統架構
 
-雲端平台課程期末專案（三人一組，12/23 繳交）。本文件描述**已定案**的架構與設計，開發時以此為準。
+雲端平台課程期末專案（三人一組，11/18 提案，**12/17 完成**）。本文件描述**已定案**的架構與設計，開發時以此為準。
 
 ---
 
@@ -578,11 +578,17 @@ docs/                     本文件、CONSOLE_SETUP.md
 
 ## 10. 分工
 
-- A 資料與交易：資料表、預約交易、逾時釋出 Lambda、壓測
-- B 應用與即時：FastAPI、WebSocket、Redis、SNS
-- C 網路與基礎設施：CloudFormation 模板（network、base、runtime）、ALB、Auto Scaling、監控
+| 組員 | 範圍 | 負責指標 |
+|---|---|---|
+| A 資料與交易 | RDS 資料表、預約交易、逾時釋出 Lambda、壓測 | 超賣 0 次 |
+| B 應用與即時 | EC2 上的 API（FastAPI）、WebSocket、Redis、SNS | 同步延遲 < 1 秒 |
+| C 網路與基礎設施 | VPC、子網路、Security Group、ALB、Auto Scaling、監控；CloudFormation 模板（network、base、runtime） | 關掉一個 AZ 不中斷 |
+
+**資源與程式的分界**：RDS、ElastiCache、SNS topic、SQS、Lambda（函式設定、重試、DLQ、觸發規則）等 AWS 資源，都已由 C 寫在 CloudFormation 裡建立並測試（見 CONSOLE_SETUP.md §8），**不要再到 Console 手動建一份**。A、B 負責的是資料表、SQL、Lambda 的處理邏輯與應用程式；需要新的資源或設定時，請 C 改模板。
 
 ## 11. 待確認事項
+
+- **「關掉一個 AZ 不中斷」的判定標準**（C 的指標，實驗一前要和組員定好）：例如「錯誤率 < X%，且沒有連續超過 N 秒完全無回應」。目前終止一台 EC2 的預演：服務一直有回應，約 19 秒內 4.1% 的請求失敗（見下方 runtime 第一段）。若標準是「完全沒有失敗請求」，需要再縮短 ALB 判定不健康的時間或讓壓測客戶端重試
 
 - ~~**EventBridge Scheduler + LabRole**~~ ✅ **2026-11-27 已驗證可用**
   - LabRole 的 trust policy 包含 `scheduler.amazonaws.com`（也包含 `events.amazonaws.com`）

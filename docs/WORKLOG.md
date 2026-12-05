@@ -79,6 +79,8 @@
 | 11-27 | 測試通過後由 Claude 自己 squash and merge 並繼續；AWS 建立／刪除仍要先同意 | 組長授權；放寬 AWS 審核的部分被權限系統擋下 |
 | 12-05 | 照 spec、不加功能、盡可能簡單 | 組長要求 |
 | 12-05 | 告警只留 5 個；不訂閱 email | 簡單；告警在 CloudWatch／dashboard 看 |
+| 12-05 | **完成日是 12/17**（原文件寫 12/23 繳交，已更正） | 組長確認團隊分工表上的時程 |
+| 12-05 | ARCHITECTURE.md §10 改成分工表（範圍與負責指標），並寫明「AWS 資源由 C 的模板建立，A、B 只寫程式」 | 對齊組長提供的分工表；避免組員到 Console 重複建資源 |
 
 ---
 
@@ -260,12 +262,15 @@
 
 ## 7. 待辦
 
+**完成日 12/17**（12-05 起算剩 12 天）。
+
 - [x] 完成 Scheduler 驗證，把結果寫回 ARCHITECTURE.md §6.3、§11 和 CONSOLE_SETUP.md
 - [x] 刪除 Scheduler 驗證的暫時資源
 - [x] 推送 `docs/scheduler-verification` 並開 PR（含 WORKLOG.md）
 - [x] 組長確認並合併 PR #1（驗證結果與工作紀錄）、PR #2（模板中文註解）
 - [x] A1 本機開發骨架（PR #3 已合併）
-- [ ] 通知 A、B：ARCHITECTURE.md 中他們負責的部分（§6.1–6.4、§6.9）請確認；A1 骨架交給 B 接手
+- [ ] 通知 A、B：ARCHITECTURE.md 中他們負責的部分（§6.1–6.4、§6.9）請確認；A1 骨架交給 B 接手（訊息已擬好，12-05）
+- [ ] 和組員定「關掉一個 AZ 不中斷」的判定標準（錯誤率門檻、可接受的無回應秒數），實驗一前要定
 - [ ] A2 資料表 migration（**A 組員**負責）
 - [x] runtime 第一段：NAT、ALB、Auto Scaling（已測試並刪除）
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
