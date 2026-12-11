@@ -35,3 +35,17 @@ export function jsonHeaders(extra = {}) {
     extra,
   );
 }
+
+/**
+ * 組合 k6 handleSummary 回傳物件：
+ * 預設只輸出至 stdout，避免在未建立 results/ 目錄或不同工作目錄下執行時寫檔失敗；
+ * 有提供環境變數 SUMMARY_FILE 時才額外寫出 JSON 報告檔。
+ */
+export function buildSummaryOutput(stdoutText, reportObj) {
+  const output = { stdout: stdoutText };
+  const summaryFile = __ENV.SUMMARY_FILE;
+  if (summaryFile) {
+    output[summaryFile] = JSON.stringify(reportObj, null, 2);
+  }
+  return output;
+}

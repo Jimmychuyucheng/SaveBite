@@ -17,7 +17,7 @@
 import http from "k6/http";
 import { check } from "k6";
 import { Counter, Rate } from "k6/metrics";
-import { BASE_URL, envFloat, envInt, jsonHeaders } from "./lib/config.js";
+import { BASE_URL, buildSummaryOutput, envFloat, envInt, jsonHeaders } from "./lib/config.js";
 
 const MODE = (__ENV.MODE || "health").toLowerCase(); // "health" | "listings"
 const RATE = envInt("RATE", 10); // 每秒請求數
@@ -111,8 +111,5 @@ export function handleSummary(data) {
     "",
   ];
 
-  return {
-    stdout: lines.join("\n"),
-    "results/availability-summary.json": JSON.stringify(report, null, 2),
-  };
+  return buildSummaryOutput(lines.join("\n"), report);
 }

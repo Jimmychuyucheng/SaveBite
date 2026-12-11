@@ -17,7 +17,7 @@ brew install k6
 | `availability.js` | §9 實驗一、二 | 以固定速率持續探測 `/health` 或 `/listings`，量測終止 EC2／關閉 AZ／RDS 容錯移轉期間的錯誤率與失敗時間點 |
 | `throughput.js` | §9 實驗三 | 階梯式加壓測試查詢吞吐量（比較 1 台 vs. 2 台 EC2 的 RPS 與 p95 延遲） |
 
-> 壓測輸出檔案預設存於 `load-tests/results/`，該目錄已在 `.gitignore` 中排除，不會提交進 git。
+> 壓測報告預設印在終端機（stdout）；若要另存 JSON 摘要檔，請先建立 `results/` 目錄並加上 `-e SUMMARY_FILE=./results/<檔名>.json`（`load-tests/results/` 已在 `.gitignore` 中排除，不會提交進 git）。
 
 ---
 

@@ -20,7 +20,7 @@ import http from "k6/http";
 import { check } from "k6";
 import { SharedArray } from "k6/data";
 import { Counter } from "k6/metrics";
-import { BASE_URL, envInt, jsonHeaders } from "./lib/config.js";
+import { BASE_URL, buildSummaryOutput, envInt, jsonHeaders } from "./lib/config.js";
 
 const VUS = envInt("VUS", 1000);
 const EXPECTED_QTY = envInt("EXPECTED_QTY", 10);
@@ -146,8 +146,5 @@ export function handleSummary(data) {
     "",
   ];
 
-  return {
-    stdout: lines.join("\n"),
-    "results/oversell-summary.json": JSON.stringify(report, null, 2),
-  };
+  return buildSummaryOutput(lines.join("\n"), report);
 }

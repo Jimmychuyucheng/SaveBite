@@ -8,7 +8,7 @@
 
 import http from "k6/http";
 import { check, sleep } from "k6";
-import { BASE_URL, envFloat, envInt, jsonHeaders } from "./lib/config.js";
+import { BASE_URL, buildSummaryOutput, envFloat, envInt, jsonHeaders } from "./lib/config.js";
 
 const MAX_VUS = envInt("MAX_VUS", 100);
 const LISTING_ID = __ENV.LISTING_ID || "";
@@ -75,8 +75,5 @@ export function handleSummary(data) {
     "",
   ];
 
-  return {
-    stdout: lines.join("\n"),
-    "results/throughput-summary.json": JSON.stringify(report, null, 2),
-  };
+  return buildSummaryOutput(lines.join("\n"), report);
 }
