@@ -61,3 +61,17 @@ uv run pytest -v          # 含 50 人同時搶 10 份的 0 超賣併發測試
 uv run ruff check .
 uv run ruff format --check .
 ```
+
+## AWS EC2（Session Manager）執行方式
+
+`scripts/package-backend.sh` 會將 `backend/` 與 `db/` 一併打包部署至 EC2 的 `/opt/savebite/`，且 EC2 虛擬環境 `/opt/savebite/venv` 已含 `asyncpg`，可直接載入 `/etc/savebite/env`（含 RDS `DATABASE_URL`）執行遷移與匯入：
+
+```bash
+sudo bash -c '
+  set -a && source /etc/savebite/env && set +a
+  cd /opt/savebite/db
+  /opt/savebite/venv/bin/python -m migrations.runner
+  /opt/savebite/venv/bin/python -m seed.import_open_data --input seed/sample_restaurants.json
+  /opt/savebite/venv/bin/python -m seed.generate_mock_data --listings 100 --loadtest-users 1000 --hot-listing-qty 10
+'
+```
