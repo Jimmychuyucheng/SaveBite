@@ -223,7 +223,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 **為什麼要 Secrets Manager endpoint**：Lambda 在資料子網路，沒有對外路由，連不到 Secrets Manager 取得 DB 密碼。endpoint 約 $0.02／小時，只在 runtime 存在時計費。不把密碼放進 Lambda 環境變數，因為 Console 上看得到明文，而且 RDS 自動換密碼後就會失效。
 
-**Lambda 目前是佔位程式**：只測試 DB、Redis 的 TCP 連線和 Secrets Manager 讀取，不改任何資料。正式的釋出邏輯（ARCHITECTURE.md §6.3）由 A 組員實作後替換，重試、DLQ、觸發規則等設定可以沿用。
+**Lambda 正式程式部署**：`runtime.yaml` 建立時會先部署佔位程式（驗證網路與 Secrets Manager），建立完成後執行 `scripts/package-lambda.sh --deploy` 即可打包 `lambda/release/`（純 Python `pg8000` + `redis`）上傳 S3 並更新 `savebite-release`，沿用現有的 VPC、重試、DLQ 與 `savebite-sweep` 觸發設定。
 
 **注意：RDS 管理的密碼預設每 7 天自動輪替一次。** EC2 只在開機時讀一次密碼，如果 runtime stack 開超過 7 天（不應該發生），密碼換掉後要重開 EC2。
 

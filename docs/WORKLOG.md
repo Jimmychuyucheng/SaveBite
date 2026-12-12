@@ -285,7 +285,7 @@
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
 - [x] 監控（第三段）：應用日誌、5 個告警、dashboard（已測試並刪除）
 - [ ] 部署與刪除 runtime 的腳本
-- [ ] Lambda 正式程式（**A 組員**）：替換 `savebite-release` 的佔位程式，沿用現有的重試、DLQ、觸發設定
+- [x] Lambda 正式程式與 EventBridge Scheduler 服務（**A 組員**）：實作 `lambda/release/index.py`、`backend/app/services/scheduler.py` 與 `scripts/package-lambda.sh`（沿用現有重試、DLQ、觸發設定）
 - [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），和 A 討論 migration 時一起處理
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost
 - [ ] 實驗一（`NatGatewayCount=2`，配合 A 的 k6 腳本）
