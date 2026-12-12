@@ -144,6 +144,7 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 | 2026-11-27 | 建立 `savebite-runtime` 第一加第二段（14:29:42–14:43:08 UTC），測試後刪除（15:00:11–15:24:29 UTC），共約 55 分鐘，費用約 $0.18；殘留的 ElastiCache 網路介面與 RDS 自動備份快照在 15:28:54 前由 AWS 自動清除 |
 | 2026-12-05 | 更新 `savebite-base`：新增告警 SNS topic `savebite-alarms`（不訂閱 email） |
 | 2026-12-05 | 建立 `savebite-runtime` 三段（04:19:25–04:33:07 UTC），測試監控後刪除（04:43:42–05:09:13 UTC），共約 50 分鐘，費用約 $0.16；刪除後 4 分鐘檢查無殘留 |
+| 2026-12-12 | 上傳 `releases/backend-89a56b0bda58.tar.gz`（含 `backend/` 與 `db/`），建立 `savebite-runtime`（04:21–04:35 UTC，13 分 53 秒），經 SSM 實測 RDS Migration、開放資料匯入、1,000 名壓測使用者與 100 人搶 10 份 0 超賣併發驗證全數通過 |
 
 ## 7. Scheduler 與 Lambda 的設定方式（已驗證）
 
