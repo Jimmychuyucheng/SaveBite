@@ -27,6 +27,9 @@ const EXPECTED_QTY = envInt("EXPECTED_QTY", 10);
 const LISTING_ID = __ENV.LISTING_ID || "";
 const USERS_FILE = __ENV.USERS_FILE || "./results/users.json";
 const QTY_PER_REQUEST = envInt("QTY_PER_REQUEST", 1);
+// STRATEGY: "atomic"（預設，正式防超賣端點）| "naive"（實驗三對照端點）
+const STRATEGY = (__ENV.STRATEGY || "atomic").toLowerCase();
+const ENDPOINT_PREFIX = STRATEGY === "naive" ? "/loadtest/naive" : "";
 
 if (!LISTING_ID) {
   throw new Error("缺少環境變數 LISTING_ID（請指定要搶購的目標貼文 ID）");
@@ -59,17 +62,23 @@ export const options = {
       maxDuration: __ENV.MAX_DURATION || "2m",
     },
   },
-  thresholds: {
-    // 剛好等於預期可成功份數，且不允許任何非 201/409 的異常錯誤
-    reserve_success_201: [`count==${EXPECTED_QTY}`],
-    reserve_error_other: ["count==0"],
-  },
+  thresholds:
+    STRATEGY === "atomic"
+      ? {
+          // 正式防超賣模式：剛好等於預期可成功份數，且不允許任何異常錯誤
+          reserve_success_201: [`count==${EXPECTED_QTY}`],
+          reserve_error_other: ["count==0"],
+        }
+      : {
+          // Naive 對照模式：只檢查無 5xx 異常錯誤，保留實際超賣次數供報告記錄
+          reserve_error_other: ["count==0"],
+        },
 };
 
 export default function () {
   // 每個 VU（1-based）對應唯一一位壓測使用者，避免同一人重複預約干擾統計
   const userId = users[__VU - 1];
-  const url = `${BASE_URL}/listings/${LISTING_ID}/reservations`;
+  const url = `${BASE_URL}${ENDPOINT_PREFIX}/listings/${LISTING_ID}/reservations`;
   const payload = JSON.stringify({ qty: QTY_PER_REQUEST });
 
   const res = http.post(url, payload, {
@@ -92,7 +101,7 @@ export default function () {
 
 export function teardown() {
   // 壓測結束後查詢目標貼文的最終剩餘份數與狀態
-  const res = http.get(`${BASE_URL}/listings/${LISTING_ID}`, {
+  const res = http.get(`${BASE_URL}${ENDPOINT_PREFIX}/listings/${LISTING_ID}`, {
     headers: jsonHeaders(),
     tags: { endpoint: "get_listing_after_test" },
   });
@@ -119,6 +128,7 @@ export function handleSummary(data) {
 
   const report = {
     scenario: "oversell",
+    strategy: STRATEGY,
     listing_id: LISTING_ID,
     vus: VUS,
     expected_qty: EXPECTED_QTY,
@@ -133,6 +143,7 @@ export function handleSummary(data) {
   const lines = [
     "",
     "================ SaveBite 防超賣壓測報告 ================",
+    `壓測策略         : ${STRATEGY}`,
     `目標貼文 ID      : ${LISTING_ID}`,
     `併發使用者數     : ${VUS}`,
     `預期可搶份數     : ${EXPECTED_QTY}`,

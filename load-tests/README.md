@@ -57,6 +57,15 @@ k6 run \
 - `reserve_error_other` 等於 0
 - `teardown` 查詢該貼文最終 `remaining=0`、`status=sold_out`
 
+### 實驗三：Naive Baseline 對照
+
+- 若後端已掛載實驗三對照端點（`/loadtest/naive/listings/{id}/reservations`），可在上方指令加上 `-e STRATEGY=naive` 以 k6 直接對比超賣次數。
+- 若要在資料庫層直接比較 `naive` vs. `atomic`（本機或 AWS EC2 Session Manager 皆可直接跑），請在 `db/` 執行：
+  ```bash
+  cd db
+  uv run python -m transactions.benchmark_oversell --users 100 --qty 10 --pool-size 20
+  ```
+
 ---
 
 ## 2. 高可用與故障恢復探測（`availability.js`）
