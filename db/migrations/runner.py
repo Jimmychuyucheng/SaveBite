@@ -19,7 +19,6 @@ import os
 from pathlib import Path
 
 import asyncpg
-from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +33,12 @@ def resolve_database_url(database_url: str | None = None) -> str:
     if database_url:
         return database_url
 
-    env_file = REPO_ROOT / ".env"
-    if env_file.exists():
-        load_dotenv(env_file, override=False)
+    if "DATABASE_URL" not in os.environ:
+        env_file = REPO_ROOT / ".env"
+        if env_file.exists():
+            from dotenv import load_dotenv
+
+            load_dotenv(env_file, override=False)
 
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
