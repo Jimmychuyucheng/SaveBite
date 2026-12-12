@@ -52,6 +52,14 @@ uv run python -m seed.generate_mock_data --listings 100 --loadtest-users 1000 --
 - `expire_listing`：冪等貼文到期下架
 - `adjust_listing_quantity`：店家調整貼文總份數與剩餘份數
 - `find_overdue_reservation_ids` / `find_overdue_listing_ids`：安全網掃描查詢
+- `reserve_listing_naive`（僅實驗三對照用）：先 `SELECT` 再無條件 `UPDATE` 的天真寫法，操作隔離表 `exp_naive_listings` / `exp_naive_reservations`（`002_experiment_naive_tables.sql`），不影響正式表防線。
+
+### 實驗三：Naive vs. Atomic 直接對照基準
+
+```bash
+cd db
+uv run python -m transactions.benchmark_oversell --users 100 --qty 10 --pool-size 20
+```
 
 ## 測試與 lint
 
