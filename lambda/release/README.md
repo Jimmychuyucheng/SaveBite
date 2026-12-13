@@ -40,9 +40,27 @@ cd ../..
 scripts/package-lambda.sh --local-only
 ```
 
-## 部署至 AWS（需先建立 `savebite-runtime`）
+## 部署至 AWS
+
+### 方式一：透過 CloudFormation 一次部署（推薦）
 
 ```bash
-# 打包、上傳至 S3 並直接更新 savebite-release 程式碼（沿用 runtime.yaml 的 VPC／重試／DLQ／SweepRule）
+# 1. 分別打包上傳 backend/ + db/ 與 lambda/release/
+scripts/package-backend.sh
+scripts/package-lambda.sh
+
+# 2. 建立 savebite-runtime（同時部署 EC2、RDS、自動執行 Migration 與正式 Lambda）
+aws cloudformation create-stack --profile savebite-lab --region us-east-1 \
+  --stack-name savebite-runtime \
+  --template-body file://infra/cloudformation/runtime.yaml \
+  --parameters ParameterKey=AppArtifactKey,ParameterValue=<AppArtifactKey> \
+               ParameterKey=LambdaArtifactKey,ParameterValue=<LambdaArtifactKey> \
+               ParameterKey=NatGatewayCount,ParameterValue=1 \
+  --tags Key=project,Value=savebite
+```
+
+### 方式二：`savebite-runtime` 已存在時快速更新 Lambda
+
+```bash
 scripts/package-lambda.sh --deploy
 ```
