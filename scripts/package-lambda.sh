@@ -63,7 +63,8 @@ cp "${REPO_ROOT}/lambda/release/index.py" "${PKG_DIR}/index.py"
 
 (
   cd "$PKG_DIR"
-  zip -qr "$ZIP_PATH" . -x "*/__pycache__/*" "*.pyc" "*.dist-info/*"
+  # 注意：必須保留 *.dist-info（pg8000 依賴的 scramp 會在 import 時讀取 package metadata）
+  zip -qr "$ZIP_PATH" . -x "*/__pycache__/*" "*.pyc"
 )
 
 SIZE_KB="$(du -k "$ZIP_PATH" | cut -f1)"
