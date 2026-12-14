@@ -287,13 +287,15 @@
 - [x] A1 本機開發骨架（PR #3 已合併）
 - [ ] 通知 A、B：ARCHITECTURE.md 中他們負責的部分（§6.1–6.4、§6.9）請確認；A1 骨架交給 B 接手（訊息已擬好，12-05）
 - [ ] 和組員定「關掉一個 AZ 不中斷」的判定標準（錯誤率門檻、可接受的無回應秒數），實驗一前要定
-- [x] A2 資料表 migration（**A 組員**負責，PR #9 已合併並於 12-12 實測 AWS RDS 通過）
+- [x] A2 資料表 migration（**A 組員**負責，PR #9 已合併，EC2 開機已自動冪等執行並於 AWS RDS 實測通過）
+- [x] 防超賣交易核心、開放資料／模擬資料匯入與實驗三 Naive Baseline 對照（**A 組員**負責，`db/`，已於本機與 AWS RDS 實測通過）
+- [x] k6 壓測腳本（**A 組員**負責，`load-tests/`：`oversell.js`、`availability.js`、`throughput.js`）
 - [x] runtime 第一段：NAT、ALB、Auto Scaling（已測試並刪除）
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
 - [x] 監控（第三段）：應用日誌、5 個告警、dashboard（已測試並刪除）
 - [ ] 部署與刪除 runtime 的腳本
-- [x] Lambda 正式程式與 EventBridge Scheduler 服務（**A 組員**）：實作 `lambda/release/index.py`、`backend/app/services/scheduler.py` 與 `scripts/package-lambda.sh`（沿用現有重試、DLQ、觸發設定）
-- [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），和 A 討論 migration 時一起處理
+- [x] Lambda 正式程式與 EventBridge Scheduler 服務（**A 組員**負責：`lambda/release/index.py`、`backend/app/services/scheduler.py`、`scripts/package-lambda.sh`、`runtime.yaml` 一次部署，已於 12-14 完成 AWS 全鏈路實測）
+- [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），待與 C 討論是否於收尾前調整
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost
-- [ ] 實驗一（`NatGatewayCount=2`，配合 A 的 k6 腳本）
+- [ ] 實驗一（`NatGatewayCount=2`，A 的 k6 腳本 `load-tests/availability.js` 已備妥，待與 C 共同執行）
