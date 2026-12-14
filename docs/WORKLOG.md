@@ -216,6 +216,14 @@
   - `seed.generate_mock_data`：建立 1,000 位壓測使用者、100 筆隨機貼文與 1 筆 10 份目標貼文（`listing_id=101`）
 - **實測 AWS RDS `db.t3.micro`（PostgreSQL 16.13）高併發防超賣**：100 位使用者同時搶 `listing_id=101`（10 份），耗時 284.7 ms，結果剛好 **10 人成功、90 人衝突、超賣 0 次**（`remaining=0`、`status='sold_out'`、`version=11`），取消其中 1 筆後正確復原為 `remaining=1`、`status='active'`、`version=12`
 
+### 2026-12-14 標準一次部署全鏈路驗證（DB + Lambda + EventBridge Scheduler）✅
+- 使用 `scripts/package-backend.sh` + `scripts/package-lambda.sh` + `runtime.yaml`（帶 `AppArtifactKey` 與 `LambdaArtifactKey`）一次建立 `savebite-runtime`（13 分 53 秒）
+- **EC2 開機自動 Migration**：`001_initial_schema.sql` 與 `002_experiment_naive_tables.sql` 自動套用完成，`/var/log/savebite-userdata.log` 搜尋 `postgresql://` 與 `savebite_admin` 為 0 筆（無密碼外洩）
+- **AWS RDS `db.t3.micro` Naive vs. Atomic 對照**（100 人搶 10 份）：`naive` 成功 29 筆、超賣 **19 次**（餘量 `-19`，198.3 ms）；`atomic` 剛好成功 **10 筆、超賣 0 次**（餘量 `0`，70.2 ms）
+- **EventBridge Scheduler 實測**：在 EC2 上執行 `SchedulerService`，通過建立、重複建立冪等（`ConflictException`）、更新（fallback 建立）、取消與重複取消冪等（`ResourceNotFoundException`）
+- **實測抓出的打包問題並修正**：首版 `package-lambda.sh` 排除 `*.dist-info/*` 導致 `pg8000` 依賴的 `scramp` 在 Lambda 匯入時報 `No package metadata was found for scramp`；改為保留 `*.dist-info` 後以 `scripts/package-lambda.sh --deploy` 更新即解決
+- **正式 Lambda `savebite-release` 實測**：呼叫 `{"type": "sweep"}` 成功釋出逾時預約（1 筆）、下架過期貼文（1 筆）、發布至 ElastiCache Redis（`redis_published: 2`、`errors: 0`）；二次呼叫與單筆 `{"reservation_id": 11}`／`{"listing_id": 54}` 皆驗證冪等；清空測試期間產生的 DLQ 訊息後刪除 `savebite-runtime`
+
 ---
 
 ## 5. Git 與工作流程
@@ -279,13 +287,15 @@
 - [x] A1 本機開發骨架（PR #3 已合併）
 - [ ] 通知 A、B：ARCHITECTURE.md 中他們負責的部分（§6.1–6.4、§6.9）請確認；A1 骨架交給 B 接手（訊息已擬好，12-05）
 - [ ] 和組員定「關掉一個 AZ 不中斷」的判定標準（錯誤率門檻、可接受的無回應秒數），實驗一前要定
-- [x] A2 資料表 migration（**A 組員**負責，PR #9 已合併並於 12-12 實測 AWS RDS 通過）
+- [x] A2 資料表 migration（**A 組員**負責，PR #9 已合併，EC2 開機已自動冪等執行並於 AWS RDS 實測通過）
+- [x] 防超賣交易核心、開放資料／模擬資料匯入與實驗三 Naive Baseline 對照（**A 組員**負責，`db/`，已於本機與 AWS RDS 實測通過）
+- [x] k6 壓測腳本（**A 組員**負責，`load-tests/`：`oversell.js`、`availability.js`、`throughput.js`）
 - [x] runtime 第一段：NAT、ALB、Auto Scaling（已測試並刪除）
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
 - [x] 監控（第三段）：應用日誌、5 個告警、dashboard（已測試並刪除）
 - [ ] 部署與刪除 runtime 的腳本
-- [ ] Lambda 正式程式（**A 組員**）：替換 `savebite-release` 的佔位程式，沿用現有的重試、DLQ、觸發設定
-- [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），和 A 討論 migration 時一起處理
+- [x] Lambda 正式程式與 EventBridge Scheduler 服務（**A 組員**負責：`lambda/release/index.py`、`backend/app/services/scheduler.py`、`scripts/package-lambda.sh`、`runtime.yaml` 一次部署，已於 12-14 完成 AWS 全鏈路實測）
+- [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），待與 C 討論是否於收尾前調整
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost
-- [ ] 實驗一（`NatGatewayCount=2`，配合 A 的 k6 腳本）
+- [ ] 實驗一（`NatGatewayCount=2`，A 的 k6 腳本 `load-tests/availability.js` 已備妥，待與 C 共同執行）

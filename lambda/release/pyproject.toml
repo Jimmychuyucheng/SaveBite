@@ -1,0 +1,31 @@
+[project]
+name = "release"
+version = "0.1.0"
+description = "SaveBite 逾時釋出預約、到期下架貼文與安全網掃描 Lambda"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pg8000>=1.31.8",
+    "redis>=8.2.0",
+]
+
+[dependency-groups]
+dev = [
+    "boto3>=1.44.23",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+  "db: 需要本機 PostgreSQL（docker compose up）；連不上時自動略過",
+]

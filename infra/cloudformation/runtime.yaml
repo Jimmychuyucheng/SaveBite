@@ -55,6 +55,10 @@ Parameters:
     Type: String
     AllowedPattern: "releases/backend-[0-9a-f]+\\.tar\\.gz"
     Description: S3 key of the backend package in the artifact bucket (from scripts/package-backend.sh).
+  LambdaArtifactKey:
+    Type: String
+    AllowedPattern: "releases/lambda-release-[0-9a-f]+\\.zip"
+    Description: S3 key of the release Lambda package in the artifact bucket (from scripts/package-lambda.sh).
   AppEnv:
     Type: String
     AllowedValues: [dev, loadtest, prod]
@@ -214,8 +218,8 @@ Resources:
                 mkdir -p /opt/savebite /etc/savebite
 
                 aws s3 cp s3://${ArtifactBucket}/${AppArtifactKey} /tmp/backend.tar.gz --region ${AWS::Region}
-                rm -rf /opt/savebite/backend
-                tar -xzf /tmp/backend.tar.gz -C /opt/savebite     # 解出 /opt/savebite/backend
+                rm -rf /opt/savebite/backend /opt/savebite/db
+                tar -xzf /tmp/backend.tar.gz -C /opt/savebite     # 解出 /opt/savebite/backend 與 /opt/savebite/db
                 python3.11 -m venv /opt/savebite/venv
                 /opt/savebite/venv/bin/pip install --no-cache-dir -r /opt/savebite/backend/requirements.txt
                 chown -R savebite:savebite /opt/savebite
@@ -286,6 +290,20 @@ Resources:
                 set -x
                 chown root:savebite /etc/savebite/env
                 chmod 640 /etc/savebite/env
+
+                # 冪等執行 PostgreSQL 結構遷移（內含 pg_advisory_lock，兩台同時開機也不衝突；
+                # 失敗僅記 WARNING，避免 RDS 容錯移轉期間重啟的 EC2 無法啟動，見 ARCHITECTURE.md §6.7）
+                if [ -d /opt/savebite/db ]; then
+                  set +x
+                  (
+                    set -a
+                    source /etc/savebite/env
+                    set +a
+                    cd /opt/savebite/db
+                    /opt/savebite/venv/bin/python -m migrations.runner
+                  ) || echo "WARNING: DB migration failed during boot, continuing startup"
+                  set -x
+                fi
 
                 cat > /etc/systemd/system/savebite.service <<'UNITEOF'
                 [Unit]
@@ -486,7 +504,7 @@ Resources:
     DependsOn: [ReleaseLogGroup, LambdaToEndpointEgress]
     Properties:
       FunctionName: savebite-release
-      Description: SaveBite release/expire/sweep (placeholder until the real code is deployed)
+      Description: SaveBite release/expire/sweep Lambda
       Runtime: python3.12
       Handler: index.handler
       Role: !Sub arn:aws:iam::${AWS::AccountId}:role/LabRole
@@ -507,45 +525,8 @@ Resources:
           REDIS_HOST: !GetAtt RedisCluster.RedisEndpoint.Address
           REDIS_PORT: !GetAtt RedisCluster.RedisEndpoint.Port
       Code:
-        # 佔位程式：只驗證網路與權限（DB、Redis 的 TCP 連線、Secrets Manager 讀取），不改任何資料。
-        # 正式的釋出邏輯（ARCHITECTURE.md §6.3）由 A 組員實作後取代。
-        ZipFile: |
-          """佔位用的 Lambda：只驗證網路與權限，正式的釋出邏輯由 A 組員實作後取代。"""
-          import json
-          import os
-          import socket
-          import time
-
-          import boto3
-          from botocore.config import Config
-
-
-          def _tcp(host, port):
-              start = time.time()
-              try:
-                  with socket.create_connection((host, int(port)), timeout=3):
-                      return {"ok": True, "ms": round((time.time() - start) * 1000)}
-              except OSError as exc:
-                  return {"ok": False, "error": repr(exc)}
-
-
-          def handler(event, context):
-              result = {
-                  "event": event,
-                  "db": _tcp(os.environ["DB_HOST"], os.environ["DB_PORT"]),
-                  "redis": _tcp(os.environ["REDIS_HOST"], os.environ["REDIS_PORT"]),
-              }
-              try:
-                  sm = boto3.client(
-                      "secretsmanager",
-                      config=Config(connect_timeout=3, read_timeout=5, retries={"max_attempts": 1}),
-                  )
-                  secret = json.loads(sm.get_secret_value(SecretId=os.environ["DB_SECRET_ARN"])["SecretString"])
-                  result["secretsmanager"] = {"ok": True, "has_password": bool(secret.get("password"))}
-              except Exception as exc:  # noqa: BLE001  佔位程式只回報結果
-                  result["secretsmanager"] = {"ok": False, "error": repr(exc)}
-              print(json.dumps(result, default=str))
-              return result
+        S3Bucket: !ImportValue { "Fn::Sub": "${BaseStackName}-ArtifactBucket" }
+        S3Key: !Ref LambdaArtifactKey
 
   # 非同步呼叫（Scheduler、EventBridge rule）的重試與失敗目的地（已驗證的設定，見 CONSOLE_SETUP.md §7）
   ReleaseEventInvokeConfig:
