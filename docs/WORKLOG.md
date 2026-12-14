@@ -208,6 +208,14 @@
 - 刪除 25 分鐘；4 分鐘後檢查無任何殘留；從建立到刪除約 50 分鐘，費用約 $0.16
 - 結果寫進 CONSOLE_SETUP.md §8、ARCHITECTURE.md §4.2、§11
 
+### 2026-12-12 AWS RDS 資料層部署與併發驗證 ✅
+- 打包 `backend/` 與 `db/` 上傳至 S3（`releases/backend-89a56b0bda58.tar.gz`），建立 `savebite-runtime`（耗時 13 分 53 秒），ALB `/health` 回 200，兩台 EC2（AZ-a／AZ-b）SSM 皆 Online
+- 經 SSM Run Command 在 EC2 上載入 `/etc/savebite/env`，直接以 `/opt/savebite/venv/bin/python` 執行：
+  - `migrations.runner`：首次套用 `001_initial_schema.sql`（0.21 秒），第二次執行確認冪等略過
+  - `seed.import_open_data`：連續執行兩次驗證 `stores` 12 筆冪等 upsert
+  - `seed.generate_mock_data`：建立 1,000 位壓測使用者、100 筆隨機貼文與 1 筆 10 份目標貼文（`listing_id=101`）
+- **實測 AWS RDS `db.t3.micro`（PostgreSQL 16.13）高併發防超賣**：100 位使用者同時搶 `listing_id=101`（10 份），耗時 284.7 ms，結果剛好 **10 人成功、90 人衝突、超賣 0 次**（`remaining=0`、`status='sold_out'`、`version=11`），取消其中 1 筆後正確復原為 `remaining=1`、`status='active'`、`version=12`
+
 ---
 
 ## 5. Git 與工作流程
@@ -271,7 +279,7 @@
 - [x] A1 本機開發骨架（PR #3 已合併）
 - [ ] 通知 A、B：ARCHITECTURE.md 中他們負責的部分（§6.1–6.4、§6.9）請確認；A1 骨架交給 B 接手（訊息已擬好，12-05）
 - [ ] 和組員定「關掉一個 AZ 不中斷」的判定標準（錯誤率門檻、可接受的無回應秒數），實驗一前要定
-- [ ] A2 資料表 migration（**A 組員**負責）
+- [x] A2 資料表 migration（**A 組員**負責，PR #9 已合併並於 12-12 實測 AWS RDS 通過）
 - [x] runtime 第一段：NAT、ALB、Auto Scaling（已測試並刪除）
 - [x] runtime 第二段：RDS（Secrets Manager 密碼）、ElastiCache、Lambda、安全網掃描 EventBridge rule（已測試並刪除）
 - [x] 待驗證：ElastiCache 在 Lab 能否建立、EC2 能否 PassRole LabRole、EC2 能否讀 Secrets Manager（全部可以）
