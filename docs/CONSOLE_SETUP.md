@@ -144,7 +144,8 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 | 2026-11-27 | 建立 `savebite-runtime` 第一加第二段（14:29:42–14:43:08 UTC），測試後刪除（15:00:11–15:24:29 UTC），共約 55 分鐘，費用約 $0.18；殘留的 ElastiCache 網路介面與 RDS 自動備份快照在 15:28:54 前由 AWS 自動清除 |
 | 2026-12-05 | 更新 `savebite-base`：新增告警 SNS topic `savebite-alarms`（不訂閱 email） |
 | 2026-12-05 | 建立 `savebite-runtime` 三段（04:19:25–04:33:07 UTC），測試監控後刪除（04:43:42–05:09:13 UTC），共約 50 分鐘，費用約 $0.16；刪除後 4 分鐘檢查無殘留 |
-| 2026-12-12 | 上傳 `releases/backend-89a56b0bda58.tar.gz`（含 `backend/` 與 `db/`），建立 `savebite-runtime`（04:21–04:35 UTC，13 分 53 秒），經 SSM 實測 RDS Migration、開放資料匯入、1,000 名壓測使用者與 100 人搶 10 份 0 超賣併發驗證全數通過 |
+| 2026-12-12 | 上傳 `releases/backend-89a56b0bda58.tar.gz`（含 `backend/` 與 `db/`），建立 `savebite-runtime`（04:21–04:35 UTC，13 分 53 秒），經 SSM 實測 RDS Migration、開放資料匯入、1,000 名壓測使用者與 100 人搶 10 份 0 超賣併發驗證全數通過，測完刪除 |
+| 2026-12-14 | 驗證標準一次部署流程：上傳 `backend-d3d8343d427f.tar.gz` 與 `lambda-release-8d0a98cf04b0.zip`，建立 `savebite-runtime`（13 分 53 秒），實測 EC2 開機自動遷移（0 密碼外洩）、AWS RDS Naive vs. Atomic 對照、EventBridge Scheduler 建立／更新／取消、正式 Lambda `savebite-release`（RDS + Secrets Manager + ElastiCache Redis 推播）全數通過並刪除 `savebite-runtime` |
 
 ## 7. Scheduler 與 Lambda 的設定方式（已驗證）
 

@@ -216,6 +216,14 @@
   - `seed.generate_mock_data`：建立 1,000 位壓測使用者、100 筆隨機貼文與 1 筆 10 份目標貼文（`listing_id=101`）
 - **實測 AWS RDS `db.t3.micro`（PostgreSQL 16.13）高併發防超賣**：100 位使用者同時搶 `listing_id=101`（10 份），耗時 284.7 ms，結果剛好 **10 人成功、90 人衝突、超賣 0 次**（`remaining=0`、`status='sold_out'`、`version=11`），取消其中 1 筆後正確復原為 `remaining=1`、`status='active'`、`version=12`
 
+### 2026-12-14 標準一次部署全鏈路驗證（DB + Lambda + EventBridge Scheduler）✅
+- 使用 `scripts/package-backend.sh` + `scripts/package-lambda.sh` + `runtime.yaml`（帶 `AppArtifactKey` 與 `LambdaArtifactKey`）一次建立 `savebite-runtime`（13 分 53 秒）
+- **EC2 開機自動 Migration**：`001_initial_schema.sql` 與 `002_experiment_naive_tables.sql` 自動套用完成，`/var/log/savebite-userdata.log` 搜尋 `postgresql://` 與 `savebite_admin` 為 0 筆（無密碼外洩）
+- **AWS RDS `db.t3.micro` Naive vs. Atomic 對照**（100 人搶 10 份）：`naive` 成功 29 筆、超賣 **19 次**（餘量 `-19`，198.3 ms）；`atomic` 剛好成功 **10 筆、超賣 0 次**（餘量 `0`，70.2 ms）
+- **EventBridge Scheduler 實測**：在 EC2 上執行 `SchedulerService`，通過建立、重複建立冪等（`ConflictException`）、更新（fallback 建立）、取消與重複取消冪等（`ResourceNotFoundException`）
+- **實測抓出的打包問題並修正**：首版 `package-lambda.sh` 排除 `*.dist-info/*` 導致 `pg8000` 依賴的 `scramp` 在 Lambda 匯入時報 `No package metadata was found for scramp`；改為保留 `*.dist-info` 後以 `scripts/package-lambda.sh --deploy` 更新即解決
+- **正式 Lambda `savebite-release` 實測**：呼叫 `{"type": "sweep"}` 成功釋出逾時預約（1 筆）、下架過期貼文（1 筆）、發布至 ElastiCache Redis（`redis_published: 2`、`errors: 0`）；二次呼叫與單筆 `{"reservation_id": 11}`／`{"listing_id": 54}` 皆驗證冪等；清空測試期間產生的 DLQ 訊息後刪除 `savebite-runtime`
+
 ---
 
 ## 5. Git 與工作流程
