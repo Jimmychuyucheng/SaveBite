@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 _PENDING_CONFIRMATION = "pending confirmation"
 
 
+def _is_pending(arn: str) -> bool:
+    """SNS 不同 API 可能回傳有空格或無空格的待確認文字。"""
+    return arn.lower().replace(" ", "") == "pendingconfirmation"
+
+
 class SNSConfigurationError(Exception):
     """後端沒有設定新貼文 Topic ARN，無法向 SNS 建立訂閱。"""
 
@@ -46,7 +51,7 @@ class SNSNotificationService:
 
     async def _needs_confirmation(self, client: Any, subscription_arn: str) -> bool:
         """向 SNS 查詢真正的確認狀態；有 ARN 不代表 Email 已確認。"""
-        if subscription_arn.lower() == _PENDING_CONFIRMATION:
+        if _is_pending(subscription_arn):
             return True
         result = await asyncio.to_thread(
             client.get_subscription_attributes,
@@ -57,6 +62,53 @@ class SNSNotificationService:
         if pending not in ("true", "false"):
             raise SNSUnavailableError("無法取得 SNS 訂閱確認狀態")
         return pending == "true"
+
+    async def _find_subscription(self, client: Any, topic_arn: str, email: str) -> str | None:
+        """資料庫遺失 ARN 時，從同一 Topic 找回登入者的 Email 訂閱。"""
+        token = None
+        while True:
+            params = {"TopicArn": topic_arn}
+            if token:
+                params["NextToken"] = token
+            page = await asyncio.to_thread(client.list_subscriptions_by_topic, **params)
+            for item in page.get("Subscriptions", []):
+                if item.get("Protocol") == "email" and item.get("Endpoint") == email:
+                    return item.get("SubscriptionArn")
+            token = page.get("NextToken")
+            if not token:
+                return None
+
+    async def _update_subscription(
+        self, client: Any, subscription_arn: str, policy_json: str
+    ) -> tuple[str, bool]:
+        """更新原訂閱的篩選條件，再向 SNS 查詢是否已確認。"""
+        await asyncio.to_thread(
+            client.set_subscription_attributes,
+            SubscriptionArn=subscription_arn,
+            AttributeName="FilterPolicyScope",
+            AttributeValue="MessageAttributes",
+        )
+        await asyncio.to_thread(
+            client.set_subscription_attributes,
+            SubscriptionArn=subscription_arn,
+            AttributeName="FilterPolicy",
+            AttributeValue=policy_json,
+        )
+        return subscription_arn, await self._needs_confirmation(client, subscription_arn)
+
+    async def confirmation_status(self, email: str, subscription_arn: str | None) -> bool | None:
+        """唯讀查詢目前確認狀態；找不到訂閱時回傳 None。"""
+        topic = self._get_topic_arn()
+        client = self._get_client()
+        try:
+            arn = subscription_arn
+            if not arn or _is_pending(arn):
+                arn = await self._find_subscription(client, topic, email)
+            if not arn:
+                return None
+            return await self._needs_confirmation(client, arn)
+        except (BotoCoreError, ClientError) as exc:
+            raise SNSUnavailableError("無法查詢 SNS 訂閱狀態") from exc
 
     async def apply_email_subscription(
         self,
@@ -75,39 +127,53 @@ class SNSNotificationService:
         policy_json = json.dumps(filter_policy, separators=(",", ":"), sort_keys=True)
 
         try:
-            if (
-                previous_subscription_arn
-                and previous_subscription_arn.lower() != _PENDING_CONFIRMATION
-            ):
-                # 沿用原 ARN 更新篩選條件，避免重複訂閱。
-                await asyncio.to_thread(
-                    client.set_subscription_attributes,
-                    SubscriptionArn=previous_subscription_arn,
-                    AttributeName="FilterPolicyScope",
-                    AttributeValue="MessageAttributes",
-                )
-                await asyncio.to_thread(
-                    client.set_subscription_attributes,
-                    SubscriptionArn=previous_subscription_arn,
-                    AttributeName="FilterPolicy",
-                    AttributeValue=policy_json,
-                )
-                return previous_subscription_arn, await self._needs_confirmation(
-                    client, previous_subscription_arn
-                )
+            if previous_subscription_arn and not _is_pending(previous_subscription_arn):
+                try:
+                    return await self._update_subscription(
+                        client, previous_subscription_arn, policy_json
+                    )
+                except ClientError as exc:
+                    # SNS 已刪除舊訂閱時，重新建立或找回；權限錯誤仍照常回報。
+                    if exc.response.get("Error", {}).get("Code") not in (
+                        "NotFound",
+                        "NotFoundException",
+                    ):
+                        raise
 
             # 新訂閱時直接附上 filter policy；SNS 會寄確認信給 Email 使用者。
-            result = await asyncio.to_thread(
-                client.subscribe,
-                TopicArn=topic_arn,
-                Protocol="email",
-                Endpoint=email,
-                ReturnSubscriptionArn=True,
-                Attributes={
-                    "FilterPolicyScope": "MessageAttributes",
-                    "FilterPolicy": policy_json,
-                },
-            )
+            try:
+                result = await asyncio.to_thread(
+                    client.subscribe,
+                    TopicArn=topic_arn,
+                    Protocol="email",
+                    Endpoint=email,
+                    ReturnSubscriptionArn=True,
+                    Attributes={
+                        "FilterPolicyScope": "MessageAttributes",
+                        "FilterPolicy": policy_json,
+                    },
+                )
+            except ClientError as exc:
+                # RDS 重建後 SNS 可能仍保留舊訂閱。只針對這種衝突找回 ARN。
+                message = str(exc.response.get("Error", {}).get("Message", ""))
+                if "subscription already exists with different attributes" not in message.lower():
+                    raise
+                existing = await self._find_subscription(client, topic_arn, email)
+                if not existing:
+                    raise
+                if _is_pending(existing):
+                    # 清單只顯示待確認時，請 SNS 回傳該訂閱的 ARN。
+                    result = await asyncio.to_thread(
+                        client.subscribe,
+                        TopicArn=topic_arn,
+                        Protocol="email",
+                        Endpoint=email,
+                        ReturnSubscriptionArn=True,
+                    )
+                    existing = result.get("SubscriptionArn") or _PENDING_CONFIRMATION
+                if _is_pending(existing):
+                    return existing, True
+                return await self._update_subscription(client, existing, policy_json)
             subscription_arn = result.get("SubscriptionArn") or _PENDING_CONFIRMATION
             needs_confirmation = await self._needs_confirmation(client, subscription_arn)
         except (BotoCoreError, ClientError) as exc:

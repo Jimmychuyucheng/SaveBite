@@ -98,12 +98,12 @@ export async function uploadPhoto(file) {
   const form = await api("/uploads/presign", {
     method: "POST", auth: true, data: { content_type: file.type, file_size: file.size },
   });
-  const body = new FormData();
-  Object.entries(form.fields).forEach(([key, value]) => body.append(key, value));
-  body.append("file", file);
   let response;
-  try { response = await fetch(form.upload_url, { method: "POST", body }); }
-  catch { throw new Error("無法連線到 S3，請確認網路及 Bucket 的 CORS POST 設定"); }
+  // 瀏覽器會依 File 自動送出 Content-Length，符合後端簽名的長度。
+  try { response = await fetch(form.upload_url, {
+    method: "PUT", headers: { "Content-Type": form.content_type }, body: file,
+  }); }
+  catch { throw new Error("無法連線到 S3，請確認網路及 Bucket 的 CORS PUT 設定"); }
   if (!response.ok) throw new Error(`照片上傳失敗（S3 ${response.status}）`);
   return form.photo_key;
 }

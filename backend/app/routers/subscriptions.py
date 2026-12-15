@@ -81,6 +81,23 @@ SNSNotificationDep = Annotated[
 ]
 
 
+@router.get("/status")
+async def notification_confirmation_status(
+    user: CurrentUserDep, connection: DbConn, sns_service: SNSNotificationDep
+) -> dict[str, bool | None]:
+    """供畫面重新檢查確認信狀態，不建立訂閱或修改偏好。"""
+    if not user.email:
+        raise HTTPException(status_code=401, detail="登入資料缺少 Email，請重新登入")
+    try:
+        arn = await get_subscription_arn(connection, UUID(user.sub))
+        pending = await sns_service.confirmation_status(user.email, arn)
+    except (SNSConfigurationError, SNSUnavailableError) as exc:
+        raise HTTPException(status_code=503, detail="目前無法查詢 Email 訂閱狀態") from exc
+    except DB_UNAVAILABLE_ERRORS as exc:
+        raise HTTPException(status_code=503, detail="目前無法查詢 Email 訂閱狀態") from exc
+    return {"confirmation_required": pending}
+
+
 @router.post("", response_model=SubscriptionResponse)
 async def save_notification_preferences(
     payload: SubscriptionRequest,

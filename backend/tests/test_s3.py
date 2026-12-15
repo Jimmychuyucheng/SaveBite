@@ -1,9 +1,12 @@
 """測試 S3 照片授權；使用假 boto3 client，不連線 AWS。"""
 
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
+import boto3
 import pytest
+from botocore.config import Config
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -24,21 +27,30 @@ _BUCKET = "savebite-photos-test"
 _USER_ID = "123e4567-e89b-12d3-a456-426614174000"
 
 
+@pytest.mark.asyncio
+async def test_put_signature_binds_content_length_and_type() -> None:
+    """用假金鑰在本機產生簽名，確認瀏覽器上傳需要的標頭有被簽入。"""
+    client = boto3.client(
+        "s3",
+        region_name="us-east-1",
+        aws_access_key_id="test",
+        aws_secret_access_key="test",
+        config=Config(signature_version="s3v4"),
+    )
+    service = PhotoStorageService(make_settings(), s3_client=client)
+    result = await service.create_upload_url("image/png", 123)
+    query = parse_qs(urlsplit(result["upload_url"]).query)
+    signed_headers = query["X-Amz-SignedHeaders"][0].split(";")
+    assert "content-length" in signed_headers
+    assert "content-type" in signed_headers
+
+
 class FakeS3Client:
     """記下 presign 呼叫參數並回傳假結果，避免任何 AWS 網路請求。"""
 
     def __init__(self) -> None:
         """建立呼叫紀錄清單，供測試驗證 S3 收到的限制條件。"""
-        self.post_calls: list[dict[str, Any]] = []
         self.get_calls: list[dict[str, Any]] = []
-
-    def generate_presigned_post(self, **kwargs: Any) -> dict[str, Any]:
-        """模擬 boto3 產生 POST 表單網址並保留完整 policy 參數。"""
-        self.post_calls.append(kwargs)
-        return {
-            "url": "https://s3.example.test/upload",
-            "fields": {"key": kwargs["Key"], **kwargs["Fields"], "policy": "fake-policy"},
-        }
 
     def generate_presigned_url(self, client_method: str, **kwargs: Any) -> str:
         """模擬 boto3 產生 GET 簽名連結並保留方法、物件路徑和有效時間。"""
@@ -69,25 +81,24 @@ def make_client(photo_service: PhotoStorageService) -> TestClient:
 
 
 @pytest.mark.asyncio
-async def test_upload_policy_limits_size_type_and_key() -> None:
-    """確認上傳 policy 對照片大小、MIME 類型和伺服器產生的 key 都有限制。"""
+async def test_upload_url_binds_size_type_and_key() -> None:
+    """確認上傳網址綁定照片大小、MIME 類型和伺服器產生的 key。"""
     fake_s3 = FakeS3Client()
     service = PhotoStorageService(make_settings(), s3_client=fake_s3)
 
-    result = await service.create_upload_form("image/jpeg", MAX_PHOTO_SIZE_BYTES)
+    result = await service.create_upload_url("image/jpeg", MAX_PHOTO_SIZE_BYTES)
 
-    call = fake_s3.post_calls[0]
-    assert result["upload_url"] == "https://s3.example.test/upload"
+    call = fake_s3.get_calls[0]
+    assert result["upload_url"] == "https://s3.example.test/read?signature=fake"
     assert result["expires_in"] == 300
     assert result["max_file_size_bytes"] == MAX_PHOTO_SIZE_BYTES
     assert result["photo_key"].startswith("photos/")
     assert result["photo_key"].endswith(".jpg")
     assert UUID(result["photo_key"].removeprefix("photos/").removesuffix(".jpg"))
-    assert call["Conditions"] == [
-        {"Content-Type": "image/jpeg"},
-        ["content-length-range", 1, MAX_PHOTO_SIZE_BYTES],
-    ]
-    assert call["Fields"]["Content-Type"] == "image/jpeg"
+    assert call["client_method"] == "put_object"
+    assert call["Params"]["ContentType"] == "image/jpeg"
+    assert call["Params"]["ContentLength"] == MAX_PHOTO_SIZE_BYTES
+    assert call["HttpMethod"] == "PUT"
     assert call["ExpiresIn"] == 300
 
 
@@ -99,9 +110,9 @@ async def test_upload_rejects_unsupported_content_type(content_type: str) -> Non
     service = PhotoStorageService(make_settings(), s3_client=fake_s3)
 
     with pytest.raises(UnsupportedPhotoTypeError):
-        await service.create_upload_form(content_type, file_size=100)
+        await service.create_upload_url(content_type, file_size=100)
 
-    assert fake_s3.post_calls == []
+    assert fake_s3.get_calls == []
 
 
 @pytest.mark.parametrize("file_size", [0, MAX_PHOTO_SIZE_BYTES + 1])
@@ -112,9 +123,9 @@ async def test_upload_rejects_invalid_size(file_size: int) -> None:
     service = PhotoStorageService(make_settings(), s3_client=fake_s3)
 
     with pytest.raises(PhotoTooLargeError):
-        await service.create_upload_form("image/png", file_size)
+        await service.create_upload_url("image/png", file_size)
 
-    assert fake_s3.post_calls == []
+    assert fake_s3.get_calls == []
 
 
 @pytest.mark.asyncio
@@ -123,7 +134,7 @@ async def test_missing_bucket_is_reported_before_signing() -> None:
     service = PhotoStorageService(make_settings(bucket=None), s3_client=FakeS3Client())
 
     with pytest.raises(PhotoStorageConfigurationError):
-        await service.create_upload_form("image/webp", file_size=100)
+        await service.create_upload_url("image/webp", file_size=100)
 
 
 @pytest.mark.asyncio
@@ -157,8 +168,8 @@ async def test_read_url_rejects_key_outside_photo_namespace() -> None:
     assert fake_s3.get_calls == []
 
 
-def test_upload_route_returns_form_fields_for_authenticated_request() -> None:
-    """確認受保護的上傳 API 回傳瀏覽器直接送到 S3 所需的表單資料。"""
+def test_upload_route_returns_put_url_for_authenticated_request() -> None:
+    """確認受保護的上傳 API 回傳瀏覽器直接送到 S3 的網址。"""
     fake_s3 = FakeS3Client()
     service = PhotoStorageService(make_settings(), s3_client=fake_s3)
 
@@ -170,10 +181,10 @@ def test_upload_route_returns_form_fields_for_authenticated_request() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["upload_url"] == "https://s3.example.test/upload"
-    assert body["content_type"] == "image/webp"
+    assert body["upload_url"] == "https://s3.example.test/read?signature=fake"
+    assert fake_s3.get_calls[0]["HttpMethod"] == "PUT"
     assert body["max_file_size_bytes"] == MAX_PHOTO_SIZE_BYTES
-    assert body["fields"]["Content-Type"] == "image/webp"
+    assert body["content_type"] == "image/webp"
 
 
 def test_upload_route_rejects_large_file() -> None:
@@ -188,7 +199,7 @@ def test_upload_route_rejects_large_file() -> None:
         )
 
     assert response.status_code == 413
-    assert fake_s3.post_calls == []
+    assert fake_s3.get_calls == []
 
 
 def test_upload_route_rejects_unsupported_type() -> None:
@@ -203,4 +214,4 @@ def test_upload_route_rejects_unsupported_type() -> None:
         )
 
     assert response.status_code == 415
-    assert fake_s3.post_calls == []
+    assert fake_s3.get_calls == []

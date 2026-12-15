@@ -28,22 +28,27 @@ const token = [Buffer.from('{"alg":"none"}').toString("base64url"),
 const session = { id_token: token, access_token: "fake", refresh_token: "fake", expires_in: 3600 };
 const server = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
+  // 模擬 S3 的跨來源設定，允許瀏覽器先檢查 PUT 和 Content-Type。
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "*");
   if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
   const url = new URL(req.url, "http://localhost");
   calls.push(req.method + " " + url.pathname);
   let raw = ""; for await (const chunk of req) raw += chunk;
-  let data = {}; try { data = JSON.parse(raw || "{}"); } catch { /* S3 表單不是 JSON。 */ }
+  let data = {}; try { data = JSON.parse(raw || "{}"); } catch { /* S3 照片不是 JSON。 */ }
   let body = {};
   const key = req.method + " " + url.pathname;
   if (key === "POST /auth/login" || key === "POST /auth/refresh") body = session;
+  else if (key === "POST /auth/signup") body = { status: "confirmation_required" };
+  else if (key === "POST /auth/confirm") body = { status: "confirmed" };
   else if (key === "GET /listings") body = { items: [listing], count: 1 };
   else if (key === "GET /listings/9") body = listing;
   else if (key === "GET /stores") body = stores;
   else if (key === "POST /stores") { stores = [store]; body = store; }
   else if (key === "GET /listings/mine") body = stores.length ? [listing] : [];
   else if (key === "POST /listings") body = { ...listing, notification_status: "sent", scheduler_status: "scheduled" };
-  else if (key === "POST /uploads/presign") body = { upload_url: "http://127.0.0.1:" + server.address().port + "/mock-upload", fields: { key: "photos/test" }, photo_key: "photos/test.png" };
-  else if (key === "POST /mock-upload") body = {};
+  else if (key === "POST /uploads/presign") body = { upload_url: "http://127.0.0.1:" + server.address().port + "/mock-upload", content_type: data.content_type, photo_key: "photos/test.png" };
+  else if (key === "PUT /mock-upload") body = {};
   else if (key === "POST /listings/9/reservations") {
     reservations = [{ reservation_id: 12, listing_id: 9, listing_title: listing.title,
       store_name: store.name, store_address: store.address, qty: data.qty,
@@ -134,20 +139,26 @@ try {
   async function modalClosed() {
     await waitFor(() => evaluate('!document.querySelector("[role=dialog]")'), "視窗關閉");
   }
-  await click("登入 / 註冊"); await fill("Email", "test@example.test"); await fill("密碼（至少 8 碼）", "testpass1");
+  // 驗證註冊成功後，確認 Email 欄位會在同一個視窗內出現。
+  await click("登入 / 註冊"); await click("註冊");
+  await fill("姓名", "測試使用者"); await fill("Email", "test@example.test");
+  await fill("密碼（至少 8 碼）", "testpass1"); await click("建立帳號");
+  await fill("Email 驗證碼", "123456"); await click("確認 Email");
+  await waitFor(() => calls.includes("POST /auth/confirm"), "Email 確認");
+  await fill("密碼（至少 8 碼）", "testpass1");
   await click("登入"); await modalClosed();
   await click("店家工作台"); await click("建立店家");
   await fill("店名", "測試店家"); await fill("地址", "測試地址"); await click("建立店家"); await modalClosed();
   await click("發布貼文"); await fill("貼文標題", "測試便當"); await fill("食物類型", "bento");
   await fill("售價", "50");
-  // 將小型測試 PNG 放入檔案欄，確認瀏覽器確實走 S3 表單上傳流程。
+  // 將小型測試 PNG 放入檔案欄，確認瀏覽器確實走 S3 PUT 上傳流程。
   const image = path.join(profile, "test.png");
   await writeFile(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"));
   const doc = await cdp("DOM.getDocument");
   const input = await cdp("DOM.querySelector", { nodeId: doc.root.nodeId, selector: 'input[type="file"]' });
   await cdp("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [image] });
   await click("儲存貼文"); await modalClosed();
-  await waitFor(() => calls.includes("POST /mock-upload") && calls.includes("POST /listings"), "照片與貼文");
+  await waitFor(() => calls.includes("PUT /mock-upload") && calls.includes("POST /listings"), "照片與貼文");
   await click("編輯"); await click("儲存貼文"); await modalClosed();
   await waitFor(() => calls.includes("PATCH /listings/9"), "編輯貼文");
   await click("調整份數"); await fill("差額（增加填正數，減少填負數）", "2"); await click("確認調整份數"); await modalClosed();

@@ -146,7 +146,7 @@ def check_scheduler_group(settings: Settings) -> None:
 
 
 async def check_s3_bucket_and_upload_form(settings: Settings) -> None:
-    """確認 Bucket 可查詢，並呼叫後端正式服務產生照片上傳表單。"""
+    """確認 Bucket 可查詢，並呼叫後端正式服務產生照片 PUT 網址。"""
     if not settings.photo_bucket:
         raise SmokeCheckError("缺少 PHOTO_BUCKET")
 
@@ -155,9 +155,9 @@ async def check_s3_bucket_and_upload_form(settings: Settings) -> None:
     await asyncio.to_thread(s3_client.head_bucket, Bucket=settings.photo_bucket)
 
     # 這會呼叫後端實際使用的簽名程式，但不會真的把照片傳到 S3。
-    form = await PhotoStorageService(settings).create_upload_form("image/png", 1)
-    if not form.get("upload_url") or not form.get("fields") or not form.get("photo_key"):
-        raise SmokeCheckError("後端未能產生完整的 S3 上傳表單")
+    form = await PhotoStorageService(settings).create_upload_url("image/png", 1)
+    if not form.get("upload_url") or not form.get("photo_key"):
+        raise SmokeCheckError("後端未能產生完整的 S3 上傳網址")
 
 
 def check_release_lambda(settings: Settings) -> None:
@@ -256,7 +256,7 @@ async def main() -> int:
     asynchronous_checks = (
         ("RDS PostgreSQL 連線與 Schema", check_database),
         ("Redis 後端 Pub/Sub 發布與接收", check_redis),
-        ("S3 Bucket 與後端上傳表單", check_s3_bucket_and_upload_form),
+        ("S3 Bucket 與後端 PUT 授權", check_s3_bucket_and_upload_form),
     )
     for name, check in asynchronous_checks:
         try:

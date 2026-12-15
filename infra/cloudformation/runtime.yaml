@@ -63,6 +63,11 @@ Parameters:
     Type: String
     AllowedValues: [dev, loadtest, prod]
     Default: dev
+  SeedDemoData:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: Prepare A's sample stores and listings in the dev environment at boot.
   ReservationHoldMinutes:
     Type: Number
     Default: 30
@@ -302,6 +307,16 @@ Resources:
                     cd /opt/savebite/db
                     /opt/savebite/venv/bin/python -m migrations.runner
                   ) || echo "WARNING: DB migration failed during boot, continuing startup"
+                    # 僅開發環境使用 A 的店家匯入與貼文工具；兩台主機由資料庫鎖協調。
+                  if [ "${SeedDemoData}" = "true" ] && [ "${AppEnv}" = "dev" ]; then
+                    (
+                      set -a
+                      source /etc/savebite/env
+                      set +a
+                        export PYTHONPATH=/opt/savebite/db
+                        /opt/savebite/venv/bin/python /opt/savebite/backend/scripts/seed_learner_lab.py --confirm-demo
+                    ) || echo "WARNING: Demo seed failed; check database and app environment"
+                  fi
                   set -x
                 fi
 

@@ -1,4 +1,4 @@
-"""定義照片上傳授權 API；瀏覽器取得表單後直接把照片送到 S3。"""
+"""定義照片上傳授權 API；瀏覽器取得 PUT 網址後直接把照片送到 S3。"""
 
 from __future__ import annotations
 
@@ -28,10 +28,9 @@ class UploadPresignRequest(BaseModel):
 
 
 class UploadPresignResponse(BaseModel):
-    """回傳瀏覽器直接上傳 S3 所需的 URL、表單欄位和物件 key。"""
+    """回傳瀏覽器直接上傳 S3 所需的 URL、類型和物件 key。"""
 
     upload_url: str
-    fields: dict[str, str]
     photo_key: str
     content_type: str
     max_file_size_bytes: int
@@ -52,13 +51,13 @@ async def create_upload_presign(
     _user: CurrentUserDep,
     photo_storage: PhotoStorageDep,
 ) -> UploadPresignResponse:
-    """驗證登入者和圖片規格後，回傳 S3 表單式上傳授權。
+    """驗證登入者和圖片規格後，回傳 S3 PUT 上傳授權。
 
     CurrentUserDep 會先驗證 Cognito ID Token；只有通過驗證的使用者，
     才能取得上傳授權。照片內容不會傳入這個 API。
     """
     try:
-        result = await photo_storage.create_upload_form(
+        result = await photo_storage.create_upload_url(
             content_type=payload.content_type,
             file_size=payload.file_size,
         )

@@ -46,6 +46,11 @@ class FakeSNSClient:
         attributes = {"PendingConfirmation": self.pending} if self.pending else {}
         return {"Attributes": attributes}
 
+    def list_subscriptions_by_topic(self, **kwargs: Any) -> dict[str, Any]:
+        """模擬 SNS 訂閱清單的分頁結果。"""
+        self.calls.append(("list_subscriptions_by_topic", kwargs))
+        return {"Subscriptions": getattr(self, "subscriptions", [])}
+
     def set_subscription_attributes(self, **kwargs: Any) -> dict[str, str]:
         """模擬更新既有訂閱的 filter policy 屬性。"""
         self.calls.append(("set_subscription_attributes", kwargs))
@@ -116,7 +121,9 @@ def test_existing_subscription_updates_filter_without_new_subscribe() -> None:
     assert needs_confirmation is False
     assert len(client.calls) == 3
     assert [operation for operation, _ in client.calls] == [
-        "set_subscription_attributes", "set_subscription_attributes", "get_subscription_attributes"
+        "set_subscription_attributes",
+        "set_subscription_attributes",
+        "get_subscription_attributes",
     ]
     assert client.calls[0][1]["AttributeName"] == "FilterPolicyScope"
     assert client.calls[0][1]["AttributeValue"] == "MessageAttributes"
@@ -128,10 +135,13 @@ def test_subscription_arn_uses_actual_confirmation_status(pending: str, expected
     """SNS 即使回傳 ARN，也必須查詢屬性才能知道是否已確認。"""
     arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
     client = FakeSNSClient(subscription_arn=arn, pending=pending)
-    result = asyncio.run(make_service(client).apply_email_subscription(
-        email="user@example.test", previous_subscription_arn=None,
-        filter_policy={"geohash5": ["wsqqq"]},
-    ))
+    result = asyncio.run(
+        make_service(client).apply_email_subscription(
+            email="user@example.test",
+            previous_subscription_arn=None,
+            filter_policy={"geohash5": ["wsqqq"]},
+        )
+    )
     assert result == (arn, expected)
     assert client.calls[-1] == ("get_subscription_attributes", {"SubscriptionArn": arn})
 
@@ -140,12 +150,100 @@ def test_existing_pending_subscription_still_requires_confirmation() -> None:
     """已存 ARN 但尚未點信時，更新偏好後仍回報需要確認。"""
     client = FakeSNSClient(pending="true")
     arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
-    result = asyncio.run(make_service(client).apply_email_subscription(
-        email="user@example.test", previous_subscription_arn=arn,
-        filter_policy={"geohash5": ["wsqqq"]},
-    ))
+    result = asyncio.run(
+        make_service(client).apply_email_subscription(
+            email="user@example.test",
+            previous_subscription_arn=arn,
+            filter_policy={"geohash5": ["wsqqq"]},
+        )
+    )
     assert result == (arn, True)
     assert not any(operation == "subscribe" for operation, _ in client.calls)
+
+
+@pytest.mark.parametrize("pending", ["true", "false"])
+def test_status_checks_without_changing_subscription(pending: str) -> None:
+    """重新檢查只讀取 SNS，不建立訂閱或更改篩選條件。"""
+    client = FakeSNSClient(pending=pending)
+    arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
+    result = asyncio.run(make_service(client).confirmation_status("user@example.test", arn))
+    assert result is (pending == "true")
+    assert [operation for operation, _ in client.calls] == ["get_subscription_attributes"]
+
+
+def test_pending_confirmation_marker_from_sns_list() -> None:
+    """SNS 清單的 PendingConfirmation 不應當成正式 ARN 查詢。"""
+    client = FakeSNSClient()
+    client.subscriptions = [
+        {
+            "Protocol": "email",
+            "Endpoint": "user@example.test",
+            "SubscriptionArn": "PendingConfirmation",
+        }
+    ]
+    result = asyncio.run(make_service(client).confirmation_status("user@example.test", None))
+    assert result is True
+    assert [operation for operation, _ in client.calls] == ["list_subscriptions_by_topic"]
+
+
+def test_recovers_existing_email_subscription_after_database_reset() -> None:
+    """RDS 遺失 ARN 時找回相同 Email，更新原訂閱並回報真正狀態。"""
+    arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
+    conflict = ClientError(
+        {
+            "Error": {
+                "Code": "InvalidParameter",
+                "Message": (
+                    "Invalid parameter: Attributes Reason: "
+                    "Subscription already exists with different attributes"
+                ),
+            }
+        },
+        "Subscribe",
+    )
+    client = FakeSNSClient(error=conflict, pending="false")
+    client.subscriptions = [
+        {"Protocol": "email", "Endpoint": "other@example.test", "SubscriptionArn": "other"},
+        {"Protocol": "email", "Endpoint": "user@example.test", "SubscriptionArn": arn},
+    ]
+
+    # 只有 Subscribe 模擬衝突，更新屬性仍可成功。
+    def subscribe_conflict(**kwargs: Any) -> dict[str, str]:
+        raise conflict
+
+    client.subscribe = subscribe_conflict
+    client.error = None
+    result = asyncio.run(
+        make_service(client).apply_email_subscription(
+            email="user@example.test",
+            previous_subscription_arn=None,
+            filter_policy={"geohash5": ["wsqqq"]},
+        )
+    )
+    assert result == (arn, False)
+    updates = [params for op, params in client.calls if op == "set_subscription_attributes"]
+    assert len(updates) == 2
+    assert all(params["SubscriptionArn"] == arn for params in updates)
+
+
+def test_deleted_subscription_is_recreated() -> None:
+    """資料庫保留已刪除的 SNS 編號時，重新建立訂閱。"""
+    arn = "arn:aws:sns:us-east-1:123456789012:topic:new"
+    client = FakeSNSClient(subscription_arn=arn, pending="true")
+
+    def missing_subscription(**kwargs: Any) -> dict[str, str]:
+        raise ClientError({"Error": {"Code": "NotFound"}}, "SetSubscriptionAttributes")
+
+    client.set_subscription_attributes = missing_subscription
+    result = asyncio.run(
+        make_service(client).apply_email_subscription(
+            email="user@example.test",
+            previous_subscription_arn="old-arn",
+            filter_policy={"geohash5": ["wsqqq"]},
+        )
+    )
+    assert result == (arn, True)
+    assert any(operation == "subscribe" for operation, _ in client.calls)
 
 
 @pytest.mark.parametrize("missing", [True, False])
@@ -154,13 +252,17 @@ def test_confirmation_lookup_failure_is_not_reported_as_confirmed(missing: bool)
     error = ClientError({"Error": {"Code": "AuthorizationError"}}, "GetSubscriptionAttributes")
     client = FakeSNSClient(
         subscription_arn="arn:aws:sns:us-east-1:123456789012:topic:subscription",
-        pending=None, attributes_error=None if missing else error,
+        pending=None,
+        attributes_error=None if missing else error,
     )
     with pytest.raises(SNSUnavailableError):
-        asyncio.run(make_service(client).apply_email_subscription(
-            email="user@example.test", previous_subscription_arn=None,
-            filter_policy={"geohash5": ["wsqqq"]},
-        ))
+        asyncio.run(
+            make_service(client).apply_email_subscription(
+                email="user@example.test",
+                previous_subscription_arn=None,
+                filter_policy={"geohash5": ["wsqqq"]},
+            )
+        )
 
 
 def test_sns_client_error_is_converted_to_safe_service_error() -> None:

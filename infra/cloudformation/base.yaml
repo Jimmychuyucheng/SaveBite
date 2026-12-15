@@ -108,7 +108,7 @@ Resources:
               SSEAlgorithm: AES256
       CorsConfiguration:
         CorsRules:
-          - AllowedMethods: [POST, GET]
+          - AllowedMethods: [PUT, POST, GET]
             AllowedOrigins: !Ref PhotoCorsOrigins
             AllowedHeaders: ["*"]
             ExposedHeaders: [ETag]
