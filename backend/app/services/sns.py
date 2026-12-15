@@ -1,0 +1,158 @@
+"""集中管理 SaveBite 新貼文 SNS Email 訂閱與篩選條件。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Any
+
+import boto3
+from botocore.exceptions import BotoCoreError, ClientError
+
+from app.config import Settings
+
+logger = logging.getLogger(__name__)
+_PENDING_CONFIRMATION = "pending confirmation"
+
+
+class SNSConfigurationError(Exception):
+    """後端沒有設定新貼文 Topic ARN，無法向 SNS 建立訂閱。"""
+
+
+class SNSUnavailableError(Exception):
+    """SNS API 暫時無法使用，或目前執行身分沒有足夠權限。"""
+
+
+class SNSNotificationService:
+    """用 SNS 管理 Email 訂閱，並發布符合訂閱篩選條件的新貼文通知。"""
+
+    def __init__(self, settings: Settings, sns_client: Any | None = None) -> None:
+        """保存設定；測試可注入假 SNS client，避免連線 AWS。"""
+        self._settings = settings
+        self._sns_client = sns_client
+
+    def _get_client(self) -> Any:
+        """第一次呼叫時才建立 boto3 SNS client，使用 AWS 標準憑證鏈。"""
+        if self._sns_client is None:
+            self._sns_client = boto3.client("sns", region_name=self._settings.aws_region)
+        return self._sns_client
+
+    def _get_topic_arn(self) -> str:
+        """確認 Topic ARN 由環境設定提供，不把固定 ARN 寫死在程式裡。"""
+        if not self._settings.sns_topic_arn:
+            raise SNSConfigurationError("尚未設定 SNS_TOPIC_ARN")
+        return self._settings.sns_topic_arn
+
+    async def apply_email_subscription(
+        self,
+        *,
+        email: str,
+        previous_subscription_arn: str | None,
+        filter_policy: dict[str, list[str]],
+    ) -> tuple[str, bool]:
+        """建立 Email 訂閱或更新既有 filter policy，回傳 ARN 與是否需確認信。
+
+        SNS SDK 是同步呼叫，因此放到背景執行緒，不阻塞 FastAPI event loop。
+        第一次訂閱會寄確認信；尚未確認時 ARN 為 `pending confirmation`。
+        """
+        topic_arn = self._get_topic_arn()
+        client = self._get_client()
+        policy_json = json.dumps(filter_policy, separators=(",", ":"), sort_keys=True)
+
+        try:
+            if (
+                previous_subscription_arn
+                and previous_subscription_arn.lower() != _PENDING_CONFIRMATION
+            ):
+                # 已確認的訂閱沿用原 ARN，只更新地區／食物 filter，不新增重複訂閱。
+                await asyncio.to_thread(
+                    client.set_subscription_attributes,
+                    SubscriptionArn=previous_subscription_arn,
+                    AttributeName="FilterPolicyScope",
+                    AttributeValue="MessageAttributes",
+                )
+                await asyncio.to_thread(
+                    client.set_subscription_attributes,
+                    SubscriptionArn=previous_subscription_arn,
+                    AttributeName="FilterPolicy",
+                    AttributeValue=policy_json,
+                )
+                return previous_subscription_arn, False
+
+            # 新訂閱時直接附上 filter policy；SNS 會寄確認信給 Email 使用者。
+            result = await asyncio.to_thread(
+                client.subscribe,
+                TopicArn=topic_arn,
+                Protocol="email",
+                Endpoint=email,
+                ReturnSubscriptionArn=True,
+                Attributes={
+                    "FilterPolicyScope": "MessageAttributes",
+                    "FilterPolicy": policy_json,
+                },
+            )
+        except (BotoCoreError, ClientError) as exc:
+            # 不記錄 Email、filter policy 或任何 AWS 回應細節，避免 Log 帶出個資。
+            logger.warning("SNS Email 訂閱操作失敗：%s", type(exc).__name__)
+            raise SNSUnavailableError("SNS 訂閱操作失敗") from exc
+
+        subscription_arn = result.get("SubscriptionArn") or _PENDING_CONFIRMATION
+        needs_confirmation = subscription_arn.lower() == _PENDING_CONFIRMATION
+        return subscription_arn, needs_confirmation
+
+    async def publish_new_listing(
+        self,
+        *,
+        listing_id: int,
+        title: str,
+        food_type: str,
+        geohash5: str,
+        description: str | None,
+        price: int,
+        original_price: int | None,
+        pickup_start: Any,
+        pickup_end: Any,
+    ) -> str:
+        """把新貼文通知發到共用 Topic，回傳 SNS 的 MessageId。
+
+        geohash5 和 food_type 是篩選屬性，不是每位使用者的 Subscription ARN；SNS
+        會依每個 Email 訂閱自己的 filter policy 決定是否寄出通知。
+        """
+        topic_arn = self._get_topic_arn()
+        client = self._get_client()
+        subject = f"SaveBite 新貼文：{title}"[:100]
+        message_lines = [
+            "SaveBite 有一則新的剩食貼文。",
+            f"貼文編號：{listing_id}",
+            f"標題：{title}",
+            f"食物類別：{food_type}",
+            f"優惠價格：{price} 元",
+        ]
+        if original_price is not None:
+            message_lines.append(f"原價格：{original_price} 元")
+        message_lines.extend(
+            [
+                f"領取時間：{pickup_start.isoformat()} 至 {pickup_end.isoformat()}",
+                f"說明：{description or '店家沒有提供額外說明'}",
+                "請開啟 SaveBite 查看貼文詳情。",
+            ]
+        )
+
+        try:
+            result = await asyncio.to_thread(
+                client.publish,
+                TopicArn=topic_arn,
+                Subject=subject,
+                Message="\n".join(message_lines),
+                MessageAttributes={
+                    "geohash5": {"DataType": "String", "StringValue": geohash5},
+                    "food_type": {"DataType": "String", "StringValue": food_type},
+                },
+            )
+        except (BotoCoreError, ClientError) as exc:
+            # 不記錄貼文內文或 AWS 回應，避免 Log 洩漏內容或內部細節。
+            logger.warning("SNS 新貼文通知發布失敗：%s", type(exc).__name__)
+            raise SNSUnavailableError("SNS 新貼文通知發布失敗") from exc
+
+        return str(result.get("MessageId", ""))

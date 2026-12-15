@@ -14,7 +14,7 @@ Parameters:
   PhotoCorsOrigins:
     Type: CommaDelimitedList
     Default: "*"
-    # 允許瀏覽器對照片 bucket 做 PUT／GET 的來源。開發期用 "*"；
+    # 允許瀏覽器對照片 bucket 做 POST／GET 的來源。開發期用 "*"；
     # runtime stack 建好後改成 ALB 網址與 localhost（見 ARCHITECTURE.md §6.10）。
     Description: >
       Allowed origins for browser PUT/GET to the photo bucket. Use "*" during
@@ -108,7 +108,7 @@ Resources:
               SSEAlgorithm: AES256
       CorsConfiguration:
         CorsRules:
-          - AllowedMethods: [PUT, GET]
+          - AllowedMethods: [POST, GET]
             AllowedOrigins: !Ref PhotoCorsOrigins
             AllowedHeaders: ["*"]
             ExposedHeaders: [ETag]

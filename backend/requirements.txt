@@ -3,3 +3,6 @@ fastapi==0.165.0
 uvicorn[standard]==0.54.0   # [standard] 內含 WebSocket 支援
 pydantic-settings==2.16.3   # 用型別讀取環境變數
 asyncpg==0.32.0             # asyncio 版 PostgreSQL 驅動，直接寫 SQL
+boto3==1.44.20               # 呼叫 Cognito User Pool 的註冊、確認和登入 API
+PyJWT[crypto]==2.15.1        # 驗證 Cognito JWT 簽章和內容
+redis==8.2.0                 # 使用 asyncio 連接 Redis Pub/Sub

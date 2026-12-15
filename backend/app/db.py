@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 DB_UNAVAILABLE_ERRORS = (
     OSError,
     TimeoutError,
+    asyncpg.PostgresConnectionError,
     asyncpg.CannotConnectNowError,
     asyncpg.TooManyConnectionsError,
     asyncpg.InterfaceError,

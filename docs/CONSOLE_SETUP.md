@@ -97,7 +97,7 @@ aws cloudformation wait stack-create-complete --profile savebite-lab --region us
 設定重點：
 - User pool：用 email 登入、必填 `email` 和 `name`、開放自行註冊、email 驗證碼、密碼至少 8 碼且含小寫與數字、用 Cognito 內建寄信（每天約 50 封）
 - App client：`ALLOW_USER_PASSWORD_AUTH`、`ALLOW_REFRESH_TOKEN_AUTH`；ID／access token 60 分鐘、refresh token 30 天
-- S3：Block Public Access 全開、SSE-S3 加密、CORS 允許 `PUT`／`GET`、`photos/` 下的物件 30 天後刪除、未完成的 multipart upload 1 天後清除
+- S3：Block Public Access 全開、SSE-S3 加密；目前 Console 記錄的 CORS 是 `PUT`／`GET`。後端改用 presigned POST 後，部署前必須更新實際 Bucket CORS 為 `POST`／`GET`；`photos/` 下的物件 30 天後刪除，未完成的 multipart upload 1 天後清除
 
 ### ⚠️ runtime stack 建好後要做
 
@@ -168,7 +168,8 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 ### 部署步驟
 
 ```bash
-# 1. 打包已 commit 的 backend/ 並上傳，記下最後一行印出的 AppArtifactKey
+# 1. 打包已 commit 的 backend/、db/ 和 frontend/；腳本會把 React 網頁放進後端套件並上傳
+#    記下最後一行印出的 AppArtifactKey
 scripts/package-backend.sh
 
 # 2. 建立 stack（開發時 NAT 1 個；實驗一、二改成 NatGatewayCount=2）

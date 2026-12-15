@@ -26,11 +26,12 @@ class Settings(BaseSettings):
     db_pool_max_size: int = Field(default=10, ge=1)
     db_connect_timeout_seconds: float = Field(default=5.0, gt=0)
 
+    # Redis Pub/Sub 連線網址；本機預設值，雲端部署需改成 runtime stack 的 endpoint。
     redis_url: str = "redis://localhost:6379/0"
 
     aws_region: str = "us-east-1"
 
-    # 以下在對應功能實作時才會用到，目前允許留空
+    # 以下 AWS ID 由對應服務讀取；Scheduler 參數未完整設定時會略過排程，供本機開發使用。
     cognito_user_pool_id: str | None = None
     cognito_app_client_id: str | None = None
     photo_bucket: str | None = None
