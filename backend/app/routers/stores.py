@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.db import DB_UNAVAILABLE_ERRORS, DbConn
 from app.dependencies.auth import CurrentUserDep
-from app.services.stores import create_store
+from app.services.stores import create_store, get_owned_stores
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/stores", tags=["stores"])
@@ -52,6 +52,16 @@ class StoreCreateResponse(BaseModel):
     phone: str | None
     opening_hours: str | None
     created_at: datetime
+
+
+@router.get("", response_model=list[StoreCreateResponse])
+async def list_owned_stores(user: CurrentUserDep, connection: DbConn) -> list[StoreCreateResponse]:
+    """讓工作台取得登入者自己的店家，擁有者由驗證後的 Token 決定。"""
+    try:
+        rows = await get_owned_stores(connection, UUID(user.sub))
+    except DB_UNAVAILABLE_ERRORS as exc:
+        raise HTTPException(status_code=503, detail="目前無法查詢店家") from exc
+    return [StoreCreateResponse(**row) for row in rows]
 
 
 @router.post("", response_model=StoreCreateResponse, status_code=status.HTTP_201_CREATED)

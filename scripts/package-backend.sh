@@ -18,7 +18,8 @@ if [ -n "$(git status --porcelain -- backend db frontend)" ]; then
   exit 1
 fi
 
-TMP_DIR=$(mktemp -d -t savebite-package)
+# Git Bash 的 mktemp 需要至少六個 X，才能建立唯一的暫存資料夾。
+TMP_DIR=$(mktemp -d -t savebite-package.XXXXXX)
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 # 把已 commit 的後端與共用 db 模組解到暫存目錄，避免包入本機雜檔。

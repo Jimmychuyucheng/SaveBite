@@ -17,8 +17,18 @@ _TOPIC_ARN = "arn:aws:sns:us-east-1:123456789012:savebite-new-listings"
 class FakeSNSClient:
     """記錄 boto3 SNS 呼叫，並可模擬 API 錯誤。"""
 
-    def __init__(self, *, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        error: Exception | None = None,
+        subscription_arn: str = "pending confirmation",
+        pending: str | None = "false",
+        attributes_error: Exception | None = None,
+    ) -> None:
         self.error = error
+        self.subscription_arn = subscription_arn
+        self.pending = pending
+        self.attributes_error = attributes_error
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     def subscribe(self, **kwargs: Any) -> dict[str, str]:
@@ -26,7 +36,15 @@ class FakeSNSClient:
         self.calls.append(("subscribe", kwargs))
         if self.error:
             raise self.error
-        return {"SubscriptionArn": "pending confirmation"}
+        return {"SubscriptionArn": self.subscription_arn}
+
+    def get_subscription_attributes(self, **kwargs: Any) -> dict[str, Any]:
+        """模擬 SNS 回報 Email 是否已確認。"""
+        self.calls.append(("get_subscription_attributes", kwargs))
+        if self.attributes_error:
+            raise self.attributes_error
+        attributes = {"PendingConfirmation": self.pending} if self.pending else {}
+        return {"Attributes": attributes}
 
     def set_subscription_attributes(self, **kwargs: Any) -> dict[str, str]:
         """模擬更新既有訂閱的 filter policy 屬性。"""
@@ -96,11 +114,53 @@ def test_existing_subscription_updates_filter_without_new_subscribe() -> None:
 
     assert subscription_arn == existing_arn
     assert needs_confirmation is False
-    assert len(client.calls) == 2
-    assert all(operation == "set_subscription_attributes" for operation, _ in client.calls)
+    assert len(client.calls) == 3
+    assert [operation for operation, _ in client.calls] == [
+        "set_subscription_attributes", "set_subscription_attributes", "get_subscription_attributes"
+    ]
     assert client.calls[0][1]["AttributeName"] == "FilterPolicyScope"
     assert client.calls[0][1]["AttributeValue"] == "MessageAttributes"
     assert json.loads(client.calls[1][1]["AttributeValue"]) == {"geohash5": ["wsqqq"]}
+
+
+@pytest.mark.parametrize("pending, expected", [("true", True), ("false", False)])
+def test_subscription_arn_uses_actual_confirmation_status(pending: str, expected: bool) -> None:
+    """SNS 即使回傳 ARN，也必須查詢屬性才能知道是否已確認。"""
+    arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
+    client = FakeSNSClient(subscription_arn=arn, pending=pending)
+    result = asyncio.run(make_service(client).apply_email_subscription(
+        email="user@example.test", previous_subscription_arn=None,
+        filter_policy={"geohash5": ["wsqqq"]},
+    ))
+    assert result == (arn, expected)
+    assert client.calls[-1] == ("get_subscription_attributes", {"SubscriptionArn": arn})
+
+
+def test_existing_pending_subscription_still_requires_confirmation() -> None:
+    """已存 ARN 但尚未點信時，更新偏好後仍回報需要確認。"""
+    client = FakeSNSClient(pending="true")
+    arn = "arn:aws:sns:us-east-1:123456789012:topic:subscription"
+    result = asyncio.run(make_service(client).apply_email_subscription(
+        email="user@example.test", previous_subscription_arn=arn,
+        filter_policy={"geohash5": ["wsqqq"]},
+    ))
+    assert result == (arn, True)
+    assert not any(operation == "subscribe" for operation, _ in client.calls)
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_confirmation_lookup_failure_is_not_reported_as_confirmed(missing: bool) -> None:
+    """查詢失敗或缺少屬性時回報服務錯誤，避免誤判已確認。"""
+    error = ClientError({"Error": {"Code": "AuthorizationError"}}, "GetSubscriptionAttributes")
+    client = FakeSNSClient(
+        subscription_arn="arn:aws:sns:us-east-1:123456789012:topic:subscription",
+        pending=None, attributes_error=None if missing else error,
+    )
+    with pytest.raises(SNSUnavailableError):
+        asyncio.run(make_service(client).apply_email_subscription(
+            email="user@example.test", previous_subscription_arn=None,
+            filter_policy={"geohash5": ["wsqqq"]},
+        ))
 
 
 def test_sns_client_error_is_converted_to_safe_service_error() -> None:

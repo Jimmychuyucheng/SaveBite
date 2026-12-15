@@ -196,6 +196,26 @@ async def get_listing_by_id(
     return dict(row) if row is not None else None
 
 
+async def get_owned_listings(
+    connection: asyncpg.Connection, owner_user_id: UUID
+) -> list[dict[str, object]]:
+    """一次查出登入者店家的貼文與店家資料，包含歷史貼文。"""
+    rows = await connection.fetch(
+        """
+        SELECT l.id, l.store_id, l.title, l.food_type, l.description, l.photo_key,
+               l.quantity_total, l.remaining, l.price, l.original_price,
+               l.pickup_start, l.pickup_end, l.conditions, l.status, l.version,
+               s.name AS store_name, s.category AS store_category,
+               s.address AS store_address, s.lat AS store_lat, s.lng AS store_lng,
+               s.phone AS store_phone, s.opening_hours AS store_opening_hours
+        FROM listings l JOIN stores s ON s.id = l.store_id
+        WHERE s.owner_user_id = $1 ORDER BY l.id DESC
+        """,
+        owner_user_id,
+    )
+    return [dict(row) for row in rows]
+
+
 async def create_listing(
     connection: asyncpg.Connection,
     *,

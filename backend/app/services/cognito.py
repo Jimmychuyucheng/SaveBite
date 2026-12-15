@@ -157,3 +157,21 @@ class CognitoService:
             "expires_in": result.get("ExpiresIn"),
             "token_type": result.get("TokenType"),
         }
+
+    async def refresh(self, refresh_token: str) -> dict[str, Any]:
+        """用有效的更新憑證換取新的 ID Token；輪替時一併回傳新憑證。"""
+        response = await self._call(
+            "get_tokens_from_refresh_token",
+            ClientId=self._client_id(),
+            RefreshToken=refresh_token,
+        )
+        result = response.get("AuthenticationResult")
+        if not result or not result.get("IdToken") or not result.get("AccessToken"):
+            raise CognitoServiceError("AuthenticationChallengeRequired")
+        return {
+            "id_token": result["IdToken"],
+            "access_token": result["AccessToken"],
+            "refresh_token": result.get("RefreshToken") or refresh_token,
+            "expires_in": result.get("ExpiresIn"),
+            "token_type": result.get("TokenType"),
+        }

@@ -51,6 +51,12 @@ class LoginRequest(BaseModel):
     password: SecretStr = Field(min_length=8, max_length=256)
 
 
+class RefreshRequest(BaseModel):
+    """更新憑證時使用 SecretStr，避免意外在物件文字中顯示 Token。"""
+
+    refresh_token: SecretStr = Field(min_length=1)
+
+
 class SignUpResponse(BaseModel):
     """註冊 API 回給瀏覽器的結果和驗證碼寄送資訊。"""
 
@@ -194,4 +200,14 @@ async def login(payload: LoginRequest, cognito: CognitoDep) -> LoginResponse:
         _raise_cognito_error(exc, "登入")
 
     # 用回應模型限制回傳欄位，避免把 Cognito 原始回應整包送到瀏覽器。
+    return LoginResponse(**result)
+
+
+@router.post("/refresh", response_model=LoginResponse)
+async def refresh_login(payload: RefreshRequest, cognito: CognitoDep) -> LoginResponse:
+    """讓瀏覽器使用更新憑證取得新的登入 Token；失敗時要求重新登入。"""
+    try:
+        result = await cognito.refresh(payload.refresh_token.get_secret_value())
+    except CognitoServiceError as exc:
+        _raise_cognito_error(exc, "更新登入憑證")
     return LoginResponse(**result)

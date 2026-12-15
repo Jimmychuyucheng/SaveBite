@@ -132,3 +132,16 @@ async def create_store(
     if row is None:
         raise RuntimeError("建立店家後沒有收到資料庫回傳列")
     return dict(row)
+
+
+async def get_owned_stores(connection: asyncpg.Connection, owner_user_id: UUID) -> list[dict]:
+    """只列出目前登入者擁有的店家，供工作台在重新整理後載入。"""
+    rows = await connection.fetch(
+        """
+        SELECT id, owner_user_id, source, name, category, address, lat, lng,
+               geohash5, phone, opening_hours, created_at
+        FROM stores WHERE owner_user_id = $1 ORDER BY id DESC
+        """,
+        owner_user_id,
+    )
+    return [dict(row) for row in rows]

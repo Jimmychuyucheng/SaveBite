@@ -22,6 +22,7 @@ from app.services.listings import (
     create_listing,
     extend_listing_pickup_end,
     get_listing_by_id,
+    get_owned_listings,
     search_nearby_listings,
     update_listing_fields,
     withdraw_listing,
@@ -369,6 +370,26 @@ async def get_nearby_listings(
         for row, photo_url in zip(rows, photo_urls, strict=True)
     ]
     return ListingsResponse(items=items, count=len(items))
+
+
+@router.get("/mine", response_model=list[ListingDetailResponse])
+async def list_owned_listings(
+    request: Request, user: CurrentUserDep, connection: DbConn
+) -> list[ListingDetailResponse]:
+    """取得登入者店家的所有貼文，供工作台查看、修改與下架。"""
+    try:
+        rows = await get_owned_listings(connection, UUID(user.sub))
+    except DB_UNAVAILABLE_ERRORS as exc:
+        raise HTTPException(status_code=503, detail="目前無法查詢店家貼文") from exc
+    storage = request.app.state.photo_storage_service
+    urls = await asyncio.gather(*(
+        _create_photo_url(storage, listing_id=int(row["id"]), photo_key=row["photo_key"])
+        for row in rows
+    ))
+    return [
+        ListingDetailResponse(**_listing_response_fields(row, url))
+        for row, url in zip(rows, urls, strict=True)
+    ]
 
 
 @router.get("/{listing_id}", response_model=ListingDetailResponse)

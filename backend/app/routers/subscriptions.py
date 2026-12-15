@@ -16,6 +16,7 @@ from app.services.sns import SNSConfigurationError, SNSNotificationService, SNSU
 from app.services.stores import calculate_geohash5_cells
 from app.services.subscriptions import (
     get_subscription_arn,
+    get_subscription_preferences,
     save_subscription_arn,
     save_subscription_preferences,
 )
@@ -55,6 +56,18 @@ class SubscriptionResponse(BaseModel):
     message: str
     confirmation_required: bool
     geohash5_cells: list[str]
+
+
+@router.get("")
+async def read_notification_preferences(
+    user: CurrentUserDep, connection: DbConn
+) -> SubscriptionRequest | None:
+    """讀取自己的通知設定供畫面回填，不提供 SNS 內部編號。"""
+    try:
+        row = await get_subscription_preferences(connection, UUID(user.sub))
+    except DB_UNAVAILABLE_ERRORS as exc:
+        raise HTTPException(status_code=503, detail="目前無法查詢通知偏好") from exc
+    return SubscriptionRequest(**row) if row else None
 
 
 def get_sns_notification_service(request: Request) -> SNSNotificationService:

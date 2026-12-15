@@ -44,6 +44,20 @@ class SNSNotificationService:
             raise SNSConfigurationError("尚未設定 SNS_TOPIC_ARN")
         return self._settings.sns_topic_arn
 
+    async def _needs_confirmation(self, client: Any, subscription_arn: str) -> bool:
+        """向 SNS 查詢真正的確認狀態；有 ARN 不代表 Email 已確認。"""
+        if subscription_arn.lower() == _PENDING_CONFIRMATION:
+            return True
+        result = await asyncio.to_thread(
+            client.get_subscription_attributes,
+            SubscriptionArn=subscription_arn,
+        )
+        pending = result.get("Attributes", {}).get("PendingConfirmation")
+        # 查不到狀態時回報服務錯誤，避免誤告使用者已完成確認。
+        if pending not in ("true", "false"):
+            raise SNSUnavailableError("無法取得 SNS 訂閱確認狀態")
+        return pending == "true"
+
     async def apply_email_subscription(
         self,
         *,
@@ -54,7 +68,7 @@ class SNSNotificationService:
         """建立 Email 訂閱或更新既有 filter policy，回傳 ARN 與是否需確認信。
 
         SNS SDK 是同步呼叫，因此放到背景執行緒，不阻塞 FastAPI event loop。
-        第一次訂閱會寄確認信；尚未確認時 ARN 為 `pending confirmation`。
+        第一次訂閱會寄確認信；即使已有 ARN，仍須查詢確認狀態。
         """
         topic_arn = self._get_topic_arn()
         client = self._get_client()
@@ -65,7 +79,7 @@ class SNSNotificationService:
                 previous_subscription_arn
                 and previous_subscription_arn.lower() != _PENDING_CONFIRMATION
             ):
-                # 已確認的訂閱沿用原 ARN，只更新地區／食物 filter，不新增重複訂閱。
+                # 沿用原 ARN 更新篩選條件，避免重複訂閱。
                 await asyncio.to_thread(
                     client.set_subscription_attributes,
                     SubscriptionArn=previous_subscription_arn,
@@ -78,7 +92,9 @@ class SNSNotificationService:
                     AttributeName="FilterPolicy",
                     AttributeValue=policy_json,
                 )
-                return previous_subscription_arn, False
+                return previous_subscription_arn, await self._needs_confirmation(
+                    client, previous_subscription_arn
+                )
 
             # 新訂閱時直接附上 filter policy；SNS 會寄確認信給 Email 使用者。
             result = await asyncio.to_thread(
@@ -92,13 +108,13 @@ class SNSNotificationService:
                     "FilterPolicy": policy_json,
                 },
             )
+            subscription_arn = result.get("SubscriptionArn") or _PENDING_CONFIRMATION
+            needs_confirmation = await self._needs_confirmation(client, subscription_arn)
         except (BotoCoreError, ClientError) as exc:
             # 不記錄 Email、filter policy 或任何 AWS 回應細節，避免 Log 帶出個資。
             logger.warning("SNS Email 訂閱操作失敗：%s", type(exc).__name__)
             raise SNSUnavailableError("SNS 訂閱操作失敗") from exc
 
-        subscription_arn = result.get("SubscriptionArn") or _PENDING_CONFIRMATION
-        needs_confirmation = subscription_arn.lower() == _PENDING_CONFIRMATION
         return subscription_arn, needs_confirmation
 
     async def publish_new_listing(

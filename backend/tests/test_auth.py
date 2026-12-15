@@ -1,11 +1,14 @@
 """測試 Cognito API 的輸入、回應和錯誤轉換；不呼叫真實 AWS。"""
 
+import asyncio
+from unittest.mock import AsyncMock
+
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
 from app.routers.auth import get_cognito_service
-from app.services.cognito import CognitoServiceError
+from app.services.cognito import CognitoService, CognitoServiceError
 
 
 class FakeCognitoService:
@@ -47,6 +50,13 @@ class FakeCognitoService:
     async def login(self, email: str, password: str) -> dict[str, object]:
         """模擬登入並回傳固定測試 Token；密碼不會寫入呼叫紀錄。"""
         self.calls.append(("login", {"email": email}))
+        if self.error:
+            raise self.error
+        return self.login_result
+
+    async def refresh(self, refresh_token: str) -> dict[str, object]:
+        """模擬換發憑證，不將更新憑證寫進呼叫紀錄。"""
+        self.calls.append(("refresh", {}))
         if self.error:
             raise self.error
         return self.login_result
@@ -115,6 +125,37 @@ def test_login_returns_tokens_from_cognito() -> None:
     assert response.json()["id_token"] == "test-id-token"
     assert response.json()["expires_in"] == 3600
     assert fake.calls == [("login", {"email": "student@example.com"})]
+
+
+def test_refresh_returns_new_tokens_and_maps_invalid_credentials() -> None:
+    """更新憑證成功時回傳新 Token，失效時要求重新登入。"""
+    fake = FakeCognitoService()
+    with make_client(fake) as client:
+        response = client.post("/auth/refresh", json={"refresh_token": "test-refresh"})
+        assert response.status_code == 200
+        assert response.json()["id_token"] == "test-id-token"
+        fake.error = CognitoServiceError("NotAuthorizedException")
+        response = client.post("/auth/refresh", json={"refresh_token": "expired"})
+    assert response.status_code == 401
+
+
+def test_refresh_preserves_or_rotates_refresh_token() -> None:
+    """Cognito 未輪替時保留舊更新憑證，有輪替時採用新憑證。"""
+    settings = Settings(database_url="postgresql://test:test@localhost/test",
+                        cognito_app_client_id="test-client")
+    service = CognitoService(settings)
+    call = AsyncMock(side_effect=[
+        {"AuthenticationResult": {"IdToken": "id", "AccessToken": "access"}},
+        {"AuthenticationResult": {
+            "IdToken": "id2", "AccessToken": "access2", "RefreshToken": "new"
+        }},
+    ])
+    service._call = call
+    assert asyncio.run(service.refresh("old"))["refresh_token"] == "old"
+    assert asyncio.run(service.refresh("old"))["refresh_token"] == "new"
+    call.assert_awaited_with(
+        "get_tokens_from_refresh_token", ClientId="test-client", RefreshToken="old"
+    )
 
 
 def test_signup_maps_existing_user_error() -> None:

@@ -8,6 +8,17 @@ from uuid import UUID
 import asyncpg
 
 
+async def get_subscription_preferences(
+    connection: asyncpg.Connection, user_id: UUID
+) -> dict | None:
+    """讀取登入者保存的通知偏好，不回傳 SNS 訂閱編號。"""
+    row = await connection.fetchrow(
+        "SELECT lat, lng, radius_km, food_types FROM subscriptions WHERE user_id = $1",
+        user_id,
+    )
+    return dict(row) if row else None
+
+
 async def get_subscription_arn(
     connection: asyncpg.Connection,
     user_id: UUID,
