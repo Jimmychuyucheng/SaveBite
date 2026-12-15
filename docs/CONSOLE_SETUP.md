@@ -159,7 +159,7 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 
 目前模板包含：
 - **第一段**：NAT Gateway、ALB、Launch Template、Auto Scaling group（EC2 × 2）
-- **第二段**：RDS PostgreSQL 16.13（密碼由 Secrets Manager 管理）、ElastiCache Redis 7.1、Secrets Manager interface endpoint、Lambda `savebite-release`（目前是佔位程式）、每 5 分鐘的 EventBridge rule `savebite-sweep`
+- **第二段**：RDS PostgreSQL 16.13（密碼由 Secrets Manager 管理）、ElastiCache Redis 7.1、Secrets Manager interface endpoint、正式 Lambda `savebite-release`、每 5 分鐘的 EventBridge rule `savebite-sweep`
 
 - **第三段**：監控。EC2 應用日誌送 CloudWatch Logs（`/savebite/app`）、5 個告警、dashboard `savebite`
 
@@ -168,15 +168,16 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 ### 部署步驟
 
 ```bash
-# 1. 打包已 commit 的 backend/、db/ 和 frontend/；腳本會把 React 網頁放進後端套件並上傳
-#    記下最後一行印出的 AppArtifactKey
-scripts/package-backend.sh
+# 1. 打包已 commit 的後端與 Lambda，記下兩個 S3 key
+bash scripts/package-backend.sh
+bash scripts/package-lambda.sh
 
 # 2. 建立 stack（開發時 NAT 1 個；實驗一、二改成 NatGatewayCount=2）
 aws cloudformation create-stack --profile savebite-lab --region us-east-1 \
   --stack-name savebite-runtime \
   --template-body file://infra/cloudformation/runtime.yaml \
-  --parameters ParameterKey=AppArtifactKey,ParameterValue=<上一步的 key> \
+  --parameters ParameterKey=AppArtifactKey,ParameterValue=<後端的 key> \
+               ParameterKey=LambdaArtifactKey,ParameterValue=<Lambda 的 key> \
                ParameterKey=NatGatewayCount,ParameterValue=1 \
   --tags Key=project,Value=savebite
 aws cloudformation wait stack-create-complete --profile savebite-lab --region us-east-1 \
@@ -202,6 +203,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 | 參數 | 預設 | 說明 |
 |---|---|---|
 | `AppArtifactKey` | （必填） | `package-backend.sh` 印出的 S3 key |
+| `LambdaArtifactKey` | （必填） | `package-lambda.sh` 印出的 S3 key |
 | `NatGatewayCount` | `1` | 實驗一、二改成 `2` |
 | `InstanceType` | `t3.small` | 可選 t3.micro／small／medium |
 | `AppEnv` | `dev` | 壓測時改成 `loadtest` |
@@ -223,7 +225,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 **為什麼要 Secrets Manager endpoint**：Lambda 在資料子網路，沒有對外路由，連不到 Secrets Manager 取得 DB 密碼。endpoint 約 $0.02／小時，只在 runtime 存在時計費。不把密碼放進 Lambda 環境變數，因為 Console 上看得到明文，而且 RDS 自動換密碼後就會失效。
 
-**Lambda 目前是佔位程式**：只測試 DB、Redis 的 TCP 連線和 Secrets Manager 讀取，不改任何資料。正式的釋出邏輯（ARCHITECTURE.md §6.3）由 A 組員實作後替換，重試、DLQ、觸發規則等設定可以沿用。
+**Lambda 正式程式部署**：CloudFormation 從 S3 取得 Lambda ZIP。EC2 開機會嘗試執行資料庫遷移，若失敗需查看開機日誌並確認資料表。已存在的 runtime 更新前須先確認使用狀態與參數。
 
 **注意：RDS 管理的密碼預設每 7 天自動輪替一次。** EC2 只在開機時讀一次密碼，如果 runtime stack 開超過 7 天（不應該發生），密碼換掉後要重開 EC2。
 
