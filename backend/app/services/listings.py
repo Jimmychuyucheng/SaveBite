@@ -153,6 +153,43 @@ async def search_nearby_listings(
     return [dict(row) for row in rows]
 
 
+async def search_map_stores(
+    connection: asyncpg.Connection,
+    *,
+    south: float,
+    north: float,
+    west: float,
+    east: float,
+    after_id: int,
+    limit: int,
+    food_type: str | None,
+) -> list[dict[str, object]]:
+    """查目前地圖範圍內有有效貼文的店家，每間店只回傳一次。
+
+    跨越 180 度經線時，西界會大於東界，需分成左右兩段查詢。
+    after_id 和 limit 用來分批讀取，避免大範圍一次回傳過多資料。
+    """
+    rows = await connection.fetch(
+        """
+        SELECT s.id, s.name, s.category, s.address, s.lat, s.lng,
+               s.phone, s.opening_hours, count(l.id) AS listing_count
+        FROM stores AS s
+        JOIN listings AS l ON l.store_id = s.id
+        WHERE s.id > $5
+          AND s.lat BETWEEN $1 AND $2
+          AND (($3 <= $4 AND s.lng BETWEEN $3 AND $4)
+               OR ($3 > $4 AND (s.lng >= $3 OR s.lng <= $4)))
+          AND l.status = 'active' AND l.pickup_end > now()
+          AND ($6::text IS NULL OR l.food_type = $6)
+        GROUP BY s.id
+        ORDER BY s.id
+        LIMIT $7
+        """,
+        south, north, west, east, after_id, food_type, limit,
+    )
+    return [dict(row) for row in rows]
+
+
 async def get_listing_by_id(
     connection: asyncpg.Connection,
     listing_id: int,

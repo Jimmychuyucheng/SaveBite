@@ -6,6 +6,11 @@ import { api, getToken, socketUrl } from "./api";
 import { ErrorText, Field, formatDate, Modal, useAction } from "./ui";
 
 const alphabet = "0123456789bcdefghjkmnpqrstuvwxyz";
+// 畫面顯示中文，查詢時使用資料庫中的分類代碼。
+const foodTypes = [
+  ["bento", "便當"], ["bread", "麵包"], ["dessert", "甜點"],
+  ["produce", "蔬果"], ["beverage", "飲品"],
+];
 // 將座標轉成後端使用的五碼地理格子，供 WebSocket 訂閱。
 function geohash5(lat, lng) {
   const ranges = [[-180, 180], [-90, 90]];
@@ -36,13 +41,43 @@ function areaCells(lat, lng, radius) {
   return [...cells].sort();
 }
 
-function MapCenter({ center, onPick }) {
+// Leaflet 拖曳後的經度可能超過 180 度，轉回後端接受的範圍。
+function visibleBounds(map) {
+  const bounds = map.getBounds();
+  const normalize = lng => ((lng + 180) % 360 + 360) % 360 - 180;
+  const west = bounds.getWest(), east = bounds.getEast();
+  return {
+    south: Math.max(-90, bounds.getSouth()),
+    north: Math.min(90, bounds.getNorth()),
+    west: east - west >= 360 ? -180 : normalize(west),
+    east: east - west >= 360 ? 180 : normalize(east),
+  };
+}
+
+function MapCenter({ center, onPick, onBounds, onMove }) {
   const map = useMap();
-  useMapEvents({ click: e => {
-    const point = e.latlng.wrap();
-    onPick([point.lat, point.lng]);
-  } });
-  useEffect(() => { map.setView(center, map.getZoom()); }, [map, center]);
+  function updateVisibleArea() {
+    onBounds(visibleBounds(map));
+    // 拖曳或縮放結束後，以畫面中心重新搜尋附近貼文。
+    const point = map.getCenter().wrap();
+    onMove([point.lat, point.lng]);
+  }
+  useMapEvents({
+    click: e => {
+      const point = e.latlng.wrap();
+      onPick([point.lat, point.lng]);
+    },
+    moveend: updateVisibleArea,
+    resize: () => onBounds(visibleBounds(map)),
+  });
+  // 搜尋中心改變時移動地圖，並取得目前畫面四邊的座標。
+  useEffect(() => {
+    const current = map.getCenter().wrap();
+    if (Math.abs(current.lat - center[0]) > 0.000001 || Math.abs(current.lng - center[1]) > 0.000001) {
+      map.setView(center, map.getZoom());
+    }
+    onBounds(visibleBounds(map));
+  }, [map, center, onBounds]);
   return null;
 }
 
@@ -99,8 +134,10 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
   const [radius, setRadius] = useState(2);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
-  const [appliedCategory, setAppliedCategory] = useState("");
   const [items, setItems] = useState([]);
+  const [bounds, setBounds] = useState(null);
+  const [mapStores, setMapStores] = useState([]);
+  const [mapError, setMapError] = useState("");
   const [selected, setSelected] = useState(null);
   const [qty, setQty] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -108,23 +145,47 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
   const [refresh, setRefresh] = useState(0);
   const action = useAction();
   const mode = useRealtime(user, center, radius, () => setRefresh(x => x + 1));
-  // 等使用者暫停輸入後才查分類，減少不必要的 API 請求。
+  // 畫面停止移動後分批載入範圍內的店家，避免拖曳時連續送出請求。
   useEffect(() => {
-    const timer = setTimeout(() => setAppliedCategory(category.trim()), 350);
-    return () => clearTimeout(timer);
-  }, [category]);
+    if (!bounds) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams(bounds);
+        if (category) params.set("food_type", category);
+        const stores = [];
+        let after = null;
+        do {
+          if (after !== null) params.set("after_id", after);
+          const result = await api("/listings/map?" + params);
+          if (!live) return;
+          stores.push(...result.items);
+          after = result.next_after_id;
+        } while (after !== null);
+        setMapStores(stores); setMapError("");
+      } catch (err) {
+        if (live) setMapError(err.message);
+      }
+    }, 250);
+    return () => { live = false; clearTimeout(timer); };
+  }, [bounds, category, refresh, revision]);
   useEffect(() => {
     let live = true;
     setLoading(true); setError("");
     const params = new URLSearchParams({ lat: center[0], lng: center[1], radius_km: radius });
-    if (appliedCategory) params.set("food_type", appliedCategory);
+    if (category) params.set("food_type", category);
     api("/listings?" + params).then(result => { if (live) setItems(result.items); })
       .catch(err => { if (live) setError(err.message); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [center, radius, appliedCategory, refresh, revision]);
+  }, [center, radius, category, refresh, revision]);
   const filtered = useMemo(() => items.filter(item =>
-    (item.title + " " + item.store.name + " " + item.food_type).toLowerCase().includes(search.toLowerCase())
+    (item.title + " " + item.store.name).toLowerCase().includes(search.trim().toLowerCase())
   ), [items, search]);
+  function moveSearchCenter(point) {
+    setDraft(point);
+    setCenter(previous => Math.abs(previous[0] - point[0]) < 0.000001
+      && Math.abs(previous[1] - point[1]) < 0.000001 ? previous : point);
+  }
   function open(item) {
     action.run(async () => {
       const detail = await api("/listings/" + item.id);
@@ -153,9 +214,12 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
       <div className="eyebrow">附近的惜食好物</div>
       <h1>今天，別讓好食物<br /><em>被浪費。</em></h1>
       <p className="muted">選擇地圖上的位置，探索附近可預約的餐點。</p>
-      <div className="searchbox"><Search size={18} /><input placeholder="搜尋已載入的店家、餐點" value={search} onChange={e => setSearch(e.target.value)} /></div>
+      <div className="searchbox"><Search size={18} /><input aria-label="搜尋店家或餐點" placeholder="搜尋目前範圍的店家、餐點" value={search} onChange={e => setSearch(e.target.value)} /></div>
       <div className="filter-row">
-        <Field label="食物類型"><input placeholder="全部類型" value={category} onChange={e => setCategory(e.target.value)} /></Field>
+        <Field label="食物類型"><select value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="">全部類型</option>
+          {foodTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select></Field>
         <Field label="範圍（公里）"><select value={radius} onChange={e => setRadius(Number(e.target.value))}>
           {[0.5, 1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}</option>)}
         </select></Field>
@@ -164,7 +228,10 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
         <small>{mode}</small><button onClick={() => setRefresh(x => x + 1)}>重新整理</button></div>
       <ErrorText error={error || (!selected && action.error)} />
       {loading && <p>載入中…</p>}
-      {!loading && !filtered.length && <p className="muted">目前沒有符合的貼文。請點選地圖位置或調整篩選。</p>}
+      {!loading && !error && !filtered.length && <p className="muted" role="status">
+        目前沒有符合的貼文。搜尋中心 {center[0].toFixed(4)}, {center[1].toFixed(4)}，範圍 {radius} 公里。
+        {search.trim() ? "請清除或更換搜尋文字。" : category ? "請改選其他食物類型或擴大範圍。" : "請擴大範圍或移動地圖；已截止的貼文不會顯示。"}
+      </p>}
       <div className="listing-scroll">{filtered.map(item => <button className="listing-card" key={item.id} onClick={() => open(item)}>
         {item.photo_url ? <img className="listing-photo" src={item.photo_url} alt="" /> : <span className="food-art">🍱</span>}
         <span><small>{item.store.name} · {item.distance_km} 公里</small><strong>{item.title}</strong>
@@ -174,11 +241,17 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
     <section className="map-panel">
       <MapContainer center={center} zoom={14} className="map-canvas">
         <TileLayer attribution="© OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-        <MapCenter center={center} onPick={setDraft} />
+        <MapCenter center={center} onPick={setDraft} onBounds={setBounds} onMove={moveSearchCenter} />
         <Marker position={draft} icon={centerPin} />
-        {filtered.map(item => <Marker key={item.id} position={[item.store.lat, item.store.lng]} icon={pin}
-          eventHandlers={{ click: () => open(item) }}><Popup>{item.title}</Popup></Marker>)}
+        {mapStores.map(({ store, listing_count }) => <Marker key={store.id} position={[store.lat, store.lng]} icon={pin}>
+          <Popup autoPan={false}><strong>{store.name}</strong><br />{store.address}<br />有效貼文 {listing_count} 筆<br />
+            <button onClick={() => {
+              const point = [store.lat, store.lng]; setDraft(point); setCenter(point);
+            }}>查看附近貼文</button>
+          </Popup>
+        </Marker>)}
       </MapContainer>
+      {mapError && <div className="map-actions"><ErrorText error={"地圖標記載入失敗：" + mapError} /></div>}
       <div className="map-actions"><span><MapPin size={16} /> {draft[0].toFixed(4)}, {draft[1].toFixed(4)}</span>
         <button onClick={() => setCenter([...draft])}>搜尋此位置</button>
         <button onClick={locate} aria-label="使用目前位置"><LocateFixed size={17} /></button></div>

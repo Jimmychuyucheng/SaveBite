@@ -54,7 +54,12 @@ async function request(path, options = {}, token = null) {
   catch { throw new ApiError(0, "無法連線到後端，請確認 FastAPI 已啟動"); }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    const detail = typeof body?.detail === "string" ? body.detail : `資料格式或服務錯誤（${response.status}）`;
+    // 負載平衡器可能回傳 HTML 錯誤頁，這時請使用者稍後重試。
+    const gatewayError = [502, 503, 504].includes(response.status);
+    const fallback = gatewayError
+      ? `後端服務暫時無法回應（${response.status}），請稍後再試或通知管理員。`
+      : `資料格式或服務錯誤（${response.status}）`;
+    const detail = typeof body?.detail === "string" ? body.detail : fallback;
     throw new ApiError(response.status, detail);
   }
   return body;

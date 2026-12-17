@@ -23,6 +23,7 @@ const listing = { id: 9, store_id: 7, store, title: "測試便當", food_type: "
   pickup_end: new Date(Date.now() + 7200000).toISOString(), distance_km: 0.2, version: 1 };
 let stores = [], reservations = [], preferences = null;
 const calls = [];
+const listingQueries = [];
 const token = [Buffer.from('{"alg":"none"}').toString("base64url"),
   Buffer.from(JSON.stringify({ sub: "test-user", email: "test@example.test", exp: Math.floor(Date.now()/1000)+3600 })).toString("base64url"), "test"].join(".");
 const session = { id_token: token, access_token: "fake", refresh_token: "fake", expires_in: 3600 };
@@ -34,14 +35,20 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
   const url = new URL(req.url, "http://localhost");
   calls.push(req.method + " " + url.pathname);
+  if (req.method === "GET" && url.pathname === "/listings") listingQueries.push(url.searchParams);
   let raw = ""; for await (const chunk of req) raw += chunk;
   let data = {}; try { data = JSON.parse(raw || "{}"); } catch { /* S3 照片不是 JSON。 */ }
   let body = {};
   const key = req.method + " " + url.pathname;
+  // 模擬負載平衡器回傳 HTML 502，確認登入畫面會顯示清楚的提示。
+  if (key === "POST /auth/login" && data.email === "gateway@example.test") {
+    res.writeHead(502, { "Content-Type": "text/html" }); res.end("<html>Bad Gateway</html>"); return;
+  }
   if (key === "POST /auth/login" || key === "POST /auth/refresh") body = session;
   else if (key === "POST /auth/signup") body = { status: "confirmation_required" };
   else if (key === "POST /auth/confirm") body = { status: "confirmed" };
   else if (key === "GET /listings") body = { items: [listing], count: 1 };
+  else if (key === "GET /listings/map") body = { items: [{ store, listing_count: 1 }], next_after_id: null };
   else if (key === "GET /listings/9") body = listing;
   else if (key === "GET /stores") body = stores;
   else if (key === "POST /stores") { stores = [store]; body = store; }
@@ -124,6 +131,9 @@ try {
     };
   ` });
   await cdp("Page.navigate", { url: "http://127.0.0.1:" + vitePort });
+  // 地圖應直接向可視範圍 API 載入店家，並建立中心點以外的店家標記。
+  await waitFor(() => evaluate(`document.querySelectorAll(".leaflet-marker-icon").length >= 2`), "地圖店家標記");
+  assert(calls.includes("GET /listings/map"));
   async function click(label) {
     await waitFor(() => evaluate(`(() => { const b = [...document.querySelectorAll("button")].findLast(x => x.textContent.trim() === ${JSON.stringify(label)}); if (!b || b.disabled) return false; b.click(); return true; })()`), label);
   }
@@ -139,6 +149,37 @@ try {
   async function modalClosed() {
     await waitFor(() => evaluate('!document.querySelector("[role=dialog]")'), "視窗關閉");
   }
+  async function control(selector, value) {
+    await waitFor(() => evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false;
+      const proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ${JSON.stringify(value)});
+      el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+      return true;
+    })()`), selector);
+  }
+  // 搜尋只篩目前清單，清除後應恢復。
+  await control(".searchbox input", "不存在的餐點");
+  await waitFor(() => evaluate('document.querySelectorAll(".listing-card").length === 0'), "搜尋結果");
+  await waitFor(() => evaluate('document.body.textContent.includes("請清除或更換搜尋文字")'), "空結果提示");
+  await control(".searchbox input", "");
+  await waitFor(() => evaluate('document.querySelectorAll(".listing-card").length === 1'), "清除搜尋");
+  await control(".filter-row .field:nth-child(2) select", "5");
+  await waitFor(() => listingQueries.some(q => q.get("radius_km") === "5"), "範圍查詢");
+  await control(".filter-row .field:first-child select", "bento");
+  await waitFor(() => listingQueries.some(q => q.get("food_type") === "bento"), "分類查詢");
+  await control(".filter-row .field:first-child select", "");
+  // 聚焦地圖後用方向鍵移動，確認搜尋中心跟著改變。
+  const beforeMove = listingQueries.length;
+  await evaluate('document.querySelector(".leaflet-container").focus()');
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await waitFor(() => listingQueries.slice(beforeMove).some(q => Math.abs(Number(q.get("lng")) - 121.5654) > 0.0001), "移動地圖更新中心");
+  await click("登入 / 註冊"); await fill("Email", "gateway@example.test");
+  await fill("密碼（至少 8 碼）", "testpass1"); await click("登入");
+  await waitFor(() => evaluate('document.body.textContent.includes("後端服務暫時無法回應（502）")'), "登入 502 提示");
+  await evaluate('document.querySelector("[role=dialog] button[aria-label]")?.click()');
+  await modalClosed();
   // 驗證註冊成功後，確認 Email 欄位會在同一個視窗內出現。
   await click("登入 / 註冊"); await click("註冊");
   await fill("姓名", "測試使用者"); await fill("Email", "test@example.test");

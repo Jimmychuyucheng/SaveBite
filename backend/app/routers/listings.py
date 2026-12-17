@@ -23,6 +23,7 @@ from app.services.listings import (
     extend_listing_pickup_end,
     get_listing_by_id,
     get_owned_listings,
+    search_map_stores,
     search_nearby_listings,
     update_listing_fields,
     withdraw_listing,
@@ -120,6 +121,20 @@ class ListingsResponse(BaseModel):
 
     items: list[ListingSummaryResponse]
     count: int
+
+
+class MapStoreResponse(BaseModel):
+    """一個地圖標記包含店家資訊與符合篩選的有效貼文數。"""
+
+    store: StoreInListingResponse
+    listing_count: int
+
+
+class MapStoresResponse(BaseModel):
+    """地圖店家分批結果；有下一批時提供最後一間店的 ID。"""
+
+    items: list[MapStoreResponse]
+    next_after_id: int | None
 
 
 class ListingCreateRequest(BaseModel):
@@ -370,6 +385,42 @@ async def get_nearby_listings(
         for row, photo_url in zip(rows, photo_urls, strict=True)
     ]
     return ListingsResponse(items=items, count=len(items))
+
+
+@router.get("/map", response_model=MapStoresResponse)
+async def get_map_stores(
+    connection: DbConn,
+    south: Annotated[float, Query(ge=-90, le=90)],
+    north: Annotated[float, Query(ge=-90, le=90)],
+    west: Annotated[float, Query(ge=-180, le=180)],
+    east: Annotated[float, Query(ge=-180, le=180)],
+    after_id: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 500,
+    food_type: str | None = None,
+) -> MapStoresResponse:
+    """依目前畫面四邊的經緯度查店家，拖曳與縮放地圖時可重新查詢。"""
+    if south > north:
+        raise HTTPException(status_code=422, detail="南界不能大於北界")
+    try:
+        # 多查一筆，用來判斷是否還有下一批。
+        rows = await search_map_stores(
+            connection, south=south, north=north, west=west, east=east,
+            after_id=after_id, limit=limit + 1, food_type=food_type,
+        )
+    except DB_UNAVAILABLE_ERRORS as exc:
+        logger.warning("地圖店家查詢時資料庫不可用：%s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="目前無法查詢地圖店家") from exc
+    has_more = len(rows) > limit
+    page = rows[:limit]
+    return MapStoresResponse(
+        items=[
+            MapStoreResponse(
+                store=StoreInListingResponse(**row), listing_count=row["listing_count"]
+            )
+            for row in page
+        ],
+        next_after_id=int(page[-1]["id"]) if has_more else None,
+    )
 
 
 @router.get("/mine", response_model=list[ListingDetailResponse])
