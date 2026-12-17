@@ -177,7 +177,7 @@ async def search_map_stores(
         JOIN listings AS l ON l.store_id = s.id
         WHERE s.id > $5
           AND s.lat BETWEEN $1 AND $2
-          AND (($3 <= $4 AND s.lng BETWEEN $3 AND $4)
+          AND (($3::double precision <= $4::double precision AND s.lng BETWEEN $3 AND $4)
                OR ($3 > $4 AND (s.lng >= $3 OR s.lng <= $4)))
           AND l.status = 'active' AND l.pickup_end > now()
           AND ($6::text IS NULL OR l.food_type = $6)
