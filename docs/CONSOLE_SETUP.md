@@ -97,7 +97,7 @@ aws cloudformation wait stack-create-complete --profile savebite-lab --region us
 設定重點：
 - User pool：用 email 登入、必填 `email` 和 `name`、開放自行註冊、email 驗證碼、密碼至少 8 碼且含小寫與數字、用 Cognito 內建寄信（每天約 50 封）
 - App client：`ALLOW_USER_PASSWORD_AUTH`、`ALLOW_REFRESH_TOKEN_AUTH`；ID／access token 60 分鐘、refresh token 30 天
-- S3：Block Public Access 全開、SSE-S3 加密；目前 Console 記錄的 CORS 是 `PUT`／`GET`。後端改用 presigned POST 後，部署前必須更新實際 Bucket CORS 為 `POST`／`GET`；`photos/` 下的物件 30 天後刪除，未完成的 multipart upload 1 天後清除
+- S3：Block Public Access 全開、SSE-S3 加密、CORS 允許 `PUT`／`GET`、`photos/` 下的物件 30 天後刪除、未完成的 multipart upload 1 天後清除
 
 ### ⚠️ runtime stack 建好後要做
 
@@ -144,6 +144,8 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 | 2026-11-27 | 建立 `savebite-runtime` 第一加第二段（14:29:42–14:43:08 UTC），測試後刪除（15:00:11–15:24:29 UTC），共約 55 分鐘，費用約 $0.18；殘留的 ElastiCache 網路介面與 RDS 自動備份快照在 15:28:54 前由 AWS 自動清除 |
 | 2026-12-05 | 更新 `savebite-base`：新增告警 SNS topic `savebite-alarms`（不訂閱 email） |
 | 2026-12-05 | 建立 `savebite-runtime` 三段（04:19:25–04:33:07 UTC），測試監控後刪除（04:43:42–05:09:13 UTC），共約 50 分鐘，費用約 $0.16；刪除後 4 分鐘檢查無殘留 |
+| 2026-12-12 | 上傳 `releases/backend-89a56b0bda58.tar.gz`（含 `backend/` 與 `db/`），建立 `savebite-runtime`（04:21–04:35 UTC，13 分 53 秒），經 SSM 實測 RDS Migration、開放資料匯入、1,000 名壓測使用者與 100 人搶 10 份 0 超賣併發驗證全數通過，測完刪除 |
+| 2026-12-14 | 驗證標準一次部署流程：上傳 `backend-d3d8343d427f.tar.gz` 與 `lambda-release-8d0a98cf04b0.zip`，建立 `savebite-runtime`（13 分 53 秒），實測 EC2 開機自動遷移（0 密碼外洩）、AWS RDS Naive vs. Atomic 對照、EventBridge Scheduler 建立／更新／取消、正式 Lambda `savebite-release`（RDS + Secrets Manager + ElastiCache Redis 推播）全數通過並刪除 `savebite-runtime` |
 
 ## 7. Scheduler 與 Lambda 的設定方式（已驗證）
 
@@ -168,7 +170,7 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 ### 部署步驟
 
 ```bash
-# 1. 打包已 commit 的後端與 Lambda，記下兩個 S3 key
+# 1. 打包後端、db、React 與 Lambda 並上傳，記下印出的兩個 key
 bash scripts/package-backend.sh
 bash scripts/package-lambda.sh
 
@@ -176,8 +178,8 @@ bash scripts/package-lambda.sh
 aws cloudformation create-stack --profile savebite-lab --region us-east-1 \
   --stack-name savebite-runtime \
   --template-body file://infra/cloudformation/runtime.yaml \
-  --parameters ParameterKey=AppArtifactKey,ParameterValue=<後端的 key> \
-               ParameterKey=LambdaArtifactKey,ParameterValue=<Lambda 的 key> \
+  --parameters ParameterKey=AppArtifactKey,ParameterValue=<package-backend.sh 的 key> \
+               ParameterKey=LambdaArtifactKey,ParameterValue=<package-lambda.sh 的 key> \
                ParameterKey=NatGatewayCount,ParameterValue=1 \
   --tags Key=project,Value=savebite
 aws cloudformation wait stack-create-complete --profile savebite-lab --region us-east-1 \
@@ -202,8 +204,8 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `AppArtifactKey` | （必填） | `package-backend.sh` 印出的 S3 key |
-| `LambdaArtifactKey` | （必填） | `package-lambda.sh` 印出的 S3 key |
+| `AppArtifactKey` | （必填） | `package-backend.sh` 印出的 S3 key（含後端、db 與打包好的 React） |
+| `LambdaArtifactKey` | （必填） | `package-lambda.sh` 印出的 S3 key（`lambda/release/` zip） |
 | `NatGatewayCount` | `1` | 實驗一、二改成 `2` |
 | `InstanceType` | `t3.small` | 可選 t3.micro／small／medium |
 | `AppEnv` | `dev` | 壓測時改成 `loadtest` |
@@ -225,7 +227,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 **為什麼要 Secrets Manager endpoint**：Lambda 在資料子網路，沒有對外路由，連不到 Secrets Manager 取得 DB 密碼。endpoint 約 $0.02／小時，只在 runtime 存在時計費。不把密碼放進 Lambda 環境變數，因為 Console 上看得到明文，而且 RDS 自動換密碼後就會失效。
 
-**Lambda 正式程式部署**：CloudFormation 從 S3 取得 Lambda ZIP。EC2 開機會嘗試執行資料庫遷移，若失敗需查看開機日誌並確認資料表。已存在的 runtime 更新前須先確認使用狀態與參數。
+**Lambda 正式程式部署**：`runtime.yaml` 建立時從 S3 的 `LambdaArtifactKey` 部署 `lambda/release/` 程式。EC2 開機會執行資料庫遷移，開發環境也可透過 `SeedDemoData` 準備示範資料。若 `savebite-runtime` 已存在，更新前先確認參數，再使用 `update-stack` 更新部署檔。
 
 **注意：RDS 管理的密碼預設每 7 天自動輪替一次。** EC2 只在開機時讀一次密碼，如果 runtime stack 開超過 7 天（不應該發生），密碼換掉後要重開 EC2。
 
