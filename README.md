@@ -55,6 +55,7 @@ pip install -r requirements-dev.txt
 
 ```bash
 # 在 backend/ 目錄、已啟用 .venv
+export PYTHONPATH=../db       # Windows PowerShell 請用：$env:PYTHONPATH = "..\db"
 uvicorn app.main:app --reload --port 8000
 ```
 

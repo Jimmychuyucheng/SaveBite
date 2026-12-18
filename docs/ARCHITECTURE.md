@@ -476,9 +476,9 @@ Cognito Hosted UI 的回呼網址必須是 HTTPS（localhost 除外），我們�
 ### 6.10 照片（S3 presigned URL）
 
 - Bucket 私有，開啟 Block Public Access
-- 上傳：`POST /uploads/presign` 回傳 presigned PUT URL（有效 5 分鐘，限定 `Content-Type` 為圖片），key 為 `photos/{uuid}.{ext}`；前端直接 PUT 到 S3
+- 上傳：`POST /uploads/presign` 回傳 presigned POST URL 和表單欄位（有效 5 分鐘；S3 policy 限定 `Content-Type` 為 JPEG／PNG／WebP，大小為 1 byte 至 5 MiB），key 為 `photos/{uuid}.{ext}`；前端以表單直接 POST 到 S3
 - 顯示：API 回傳貼文時附 presigned GET URL（有效 1 小時）
-- CORS：允許 `PUT`、`GET`。**開發期**的 `AllowedOrigins` 先設 `*`，因為 presigned URL 本身就是授權，而且 ALB 網址在 runtime stack 建立前還不知道。**runtime stack 建好、知道 ALB 網址後，要改成只允許 `http://<ALB DNS 名稱>`、`http://localhost:5173`、`http://localhost:8000`**（base stack 參數 `PhotoCorsOrigins`，更新 stack 即可）
+- CORS：允許 `POST`、`GET`。**開發期**的 `AllowedOrigins` 先設 `*`，因為 presigned URL 本身就是授權，而且 ALB 網址在 runtime stack 建立前還不知道。**runtime stack 建好、知道 ALB 網址後，要改成只允許 `http://<ALB DNS 名稱>`、`http://localhost:5173`、`http://localhost:8000`**（base stack 參數 `PhotoCorsOrigins`，更新 stack 即可）
 - Lifecycle：`photos/` 下的物件 30 天後刪除；未完成的 multipart upload 1 天後清除
 - 本機開發產生 presigned URL 需要 Lab 憑證（`AWS_PROFILE=savebite-lab`），憑證過期後 URL 也會失效
 

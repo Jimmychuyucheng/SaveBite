@@ -34,3 +34,10 @@ load-tests/results/
 .idea/
 .vscode/
 *.swp
+
+# 本機專案文件與附件
+/mydocs/
+/AGENTS.md
+
+# 本機操作紀錄
+/log.md

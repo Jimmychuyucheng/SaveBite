@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.db import DbConn
 from app.main import create_app
+from app.services.listings import search_map_stores
 
 pytestmark = pytest.mark.db
 
@@ -38,3 +39,18 @@ def test_get_conn_queries_database(settings: Settings):
     assert resp.status_code == 200
     # 本機與 RDS 都用 PostgreSQL 16
     assert resp.json()["version"].startswith("16")
+
+
+@pytest.mark.usefixtures("_require_db")
+async def test_map_store_query_with_postgresql(settings: Settings):
+    """用真實 PostgreSQL 檢查經度參數型別，涵蓋一般及跨日期線範圍。"""
+    conn = await asyncpg.connect(settings.database_url, timeout=2)
+    try:
+        for west, east in ((121.54, 121.59), (170.0, -170.0)):
+            rows = await search_map_stores(
+                conn, south=20.0, north=30.0, west=west, east=east,
+                after_id=0, limit=10, food_type=None,
+            )
+            assert isinstance(rows, list)
+    finally:
+        await conn.close()

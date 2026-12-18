@@ -10,6 +10,7 @@ select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["../db"]
 testpaths = ["tests"]
 markers = [
   "db: 需要本機 PostgreSQL（docker compose up）；連不上時自動略過",

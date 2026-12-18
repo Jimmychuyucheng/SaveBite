@@ -161,7 +161,7 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 
 目前模板包含：
 - **第一段**：NAT Gateway、ALB、Launch Template、Auto Scaling group（EC2 × 2）
-- **第二段**：RDS PostgreSQL 16.13（密碼由 Secrets Manager 管理）、ElastiCache Redis 7.1、Secrets Manager interface endpoint、Lambda `savebite-release`（目前是佔位程式）、每 5 分鐘的 EventBridge rule `savebite-sweep`
+- **第二段**：RDS PostgreSQL 16.13（密碼由 Secrets Manager 管理）、ElastiCache Redis 7.1、Secrets Manager interface endpoint、正式 Lambda `savebite-release`、每 5 分鐘的 EventBridge rule `savebite-sweep`
 
 - **第三段**：監控。EC2 應用日誌送 CloudWatch Logs（`/savebite/app`）、5 個告警、dashboard `savebite`
 
@@ -170,9 +170,9 @@ aws cloudformation delete-stack --profile savebite-lab --region us-east-1 --stac
 ### 部署步驟
 
 ```bash
-# 1. 打包已 commit 的 backend/ + db/ 與 lambda/release/ 並上傳，記下印出的兩個 key
-scripts/package-backend.sh
-scripts/package-lambda.sh
+# 1. 打包後端、db、React 與 Lambda 並上傳，記下印出的兩個 key
+bash scripts/package-backend.sh
+bash scripts/package-lambda.sh
 
 # 2. 建立 stack（開發時 NAT 1 個；實驗一、二改成 NatGatewayCount=2）
 aws cloudformation create-stack --profile savebite-lab --region us-east-1 \
@@ -204,7 +204,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `AppArtifactKey` | （必填） | `package-backend.sh` 印出的 S3 key（含 `backend/` 與 `db/`） |
+| `AppArtifactKey` | （必填） | `package-backend.sh` 印出的 S3 key（含後端、db 與打包好的 React） |
 | `LambdaArtifactKey` | （必填） | `package-lambda.sh` 印出的 S3 key（`lambda/release/` zip） |
 | `NatGatewayCount` | `1` | 實驗一、二改成 `2` |
 | `InstanceType` | `t3.small` | 可選 t3.micro／small／medium |
@@ -227,7 +227,7 @@ aws cloudformation wait stack-delete-complete --profile savebite-lab --region us
 
 **為什麼要 Secrets Manager endpoint**：Lambda 在資料子網路，沒有對外路由，連不到 Secrets Manager 取得 DB 密碼。endpoint 約 $0.02／小時，只在 runtime 存在時計費。不把密碼放進 Lambda 環境變數，因為 Console 上看得到明文，而且 RDS 自動換密碼後就會失效。
 
-**Lambda 正式程式部署**：`runtime.yaml` 建立時會直接從 S3 的 `LambdaArtifactKey` 部署 `lambda/release/` 正式程式（EC2 開機也會自動冪等執行 `db/migrations/runner.py`）。若 `savebite-runtime` 已存在、只更新 Lambda 程式碼，可改用 `update-stack` 更新 `LambdaArtifactKey` 或執行 `scripts/package-lambda.sh --deploy`。
+**Lambda 正式程式部署**：`runtime.yaml` 建立時從 S3 的 `LambdaArtifactKey` 部署 `lambda/release/` 程式。EC2 開機會執行資料庫遷移，開發環境也可透過 `SeedDemoData` 準備示範資料。若 `savebite-runtime` 已存在，更新前先確認參數，再使用 `update-stack` 更新部署檔。
 
 **注意：RDS 管理的密碼預設每 7 天自動輪替一次。** EC2 只在開機時讀一次密碼，如果 runtime stack 開超過 7 天（不應該發生），密碼換掉後要重開 EC2。
 
