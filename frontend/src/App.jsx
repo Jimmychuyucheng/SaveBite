@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Bell, Compass, Leaf, ShoppingBag, Store } from "lucide-react";
 import { getToken, logout, sessionInfo } from "./api";
 import AuthForm from "./AuthForm";
-import Explore from "./Explore";
+import Explore, { useRealtime } from "./Explore";
 import Notifications from "./Notifications";
 import { Provider, Reservations } from "./Workspace";
 
@@ -18,8 +18,30 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [destination, setDestination] = useState(null);
   const [center, setCenter] = useState([25.033, 121.5654]);
+  const [radius, setRadius] = useState(2);
+  const [extraAreas, setExtraAreas] = useState([]);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
+  const changed = useCallback(() => setRevision(x => x + 1), []);
+  // 所有頁面共用一條區域連線，收到事件後通知目前頁面重新查詢。
+  const mode = useRealtime(user, center, radius, changed, extraAreas);
+  const updateAreas = useCallback(areas => {
+    const next = [...new Set(areas.filter(Boolean))].sort();
+    setExtraAreas(previous => previous.join(",") === next.join(",") ? previous : next);
+  }, []);
+
+  useEffect(() => {
+    // Redis 訊息可能遺失，畫面可見時每 30 秒補查，回到分頁也補查。
+    function refreshVisible() { if (!document.hidden) changed(); }
+    const timer = setInterval(refreshVisible, 30000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    window.addEventListener("focus", refreshVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+      window.removeEventListener("focus", refreshVisible);
+    };
+  }, [changed]);
 
   useEffect(() => {
     const sync = () => setUser(sessionInfo());
@@ -36,7 +58,6 @@ export default function App() {
     setPage(next); setNotice("");
   }
   function requireLogin() { setDestination(null); setAuthOpen(true); }
-  function changed() { setRevision(x => x + 1); }
   function reserved(result) {
     changed(); setPage("reservations");
     setNotice(result.scheduler_status === "failed" || result.realtime_status === "failed"
@@ -55,10 +76,10 @@ export default function App() {
     </header>
     {notice && <div className="global-notice" role="status">{notice}<button onClick={() => setNotice("")}>關閉</button></div>}
     {page === "explore" && <Explore user={user} requireLogin={requireLogin} revision={revision}
-      onReserved={reserved} center={center} setCenter={setCenter} />}
-    {page === "reservations" && user && <Reservations revision={revision} changed={changed} />}
-    {page === "provider" && user && <Provider revision={revision} changed={changed} center={center} />}
-    {page === "alerts" && user && <Notifications center={center} />}
+      onReserved={reserved} center={center} setCenter={setCenter} radius={radius} setRadius={setRadius} mode={mode} />}
+    {page === "reservations" && user && <Reservations revision={revision} changed={changed} updateAreas={updateAreas} />}
+    {page === "provider" && user && <Provider revision={revision} changed={changed} center={center} updateAreas={updateAreas} />}
+    {page === "alerts" && user && <Notifications center={center} revision={revision} />}
     <footer className="site-footer">SaveBite · 讓好食物找到下一個家</footer>
     {authOpen && <AuthForm onClose={() => { setAuthOpen(false); setDestination(null); }} onLogin={() => {
       setUser(sessionInfo()); if (destination) setPage(destination); setDestination(null);

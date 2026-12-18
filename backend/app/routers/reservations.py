@@ -22,7 +22,7 @@ from transactions import (
 from app.db import DB_UNAVAILABLE_ERRORS, DbConn
 from app.dependencies.auth import CurrentUserDep
 from app.services.redis import RedisRealtimeService, RedisUnavailableError
-from app.services.reservations import get_user_reservations
+from app.services.reservations import get_reservation_listing_event, get_user_reservations
 from app.services.scheduler import SchedulerService
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,7 @@ class UserReservationResponse(BaseModel):
     pickup_end: datetime
     store_name: str
     store_address: str
+    store_geohash5: str | None = None
 
 
 class UserReservationsResponse(BaseModel):
@@ -121,6 +122,7 @@ class ReservationPickupResponse(BaseModel):
 
     reservation_id: int
     scheduler_status: Literal["cancelled", "failed"]
+    realtime_status: Literal["published", "failed"]
 
 
 @router.post(
@@ -310,6 +312,7 @@ async def pickup_user_reservation(
     user: CurrentUserDep,
     connection: DbConn,
     scheduler_service: SchedulerDep,
+    redis_service: RedisRealtimeDep,
 ) -> ReservationPickupResponse:
     """讓店家擁有者以取貨碼核銷，成功後移除該預約的逾時排程。"""
     try:
@@ -342,15 +345,26 @@ async def pickup_user_reservation(
             detail="目前無法完成取貨核銷，請稍後再試",
         ) from exc
 
-    # 取貨交易只更新預約狀態，不改貼文庫存；成功後只需移除逾時排程。
+    # 取貨不再扣庫存；發布公開貼文事件，讓顧客重新查自己的預約狀態。
     cancelled = await scheduler_service.cancel_reservation_release_async(picked_up_id)
     scheduler_status: Literal["cancelled", "failed"] = "cancelled" if cancelled else "failed"
     if not cancelled:
         logger.warning("預約 %s 已核銷，但逾時排程未能取消", picked_up_id)
 
+    realtime_status: Literal["published", "failed"] = "failed"
+    try:
+        event = await get_reservation_listing_event(connection, reservation_id=picked_up_id)
+        if event:
+            await redis_service.publish_listing_update(**event)
+            realtime_status = "published"
+    except (*DB_UNAVAILABLE_ERRORS, RedisUnavailableError) as exc:
+        # 核銷已成功，通知失敗交由前端定期補查。
+        logger.warning("預約 %s 已核銷，但即時更新失敗：%s", picked_up_id, type(exc).__name__)
+
     return ReservationPickupResponse(
         reservation_id=picked_up_id,
         scheduler_status=scheduler_status,
+        realtime_status=realtime_status,
     )
 
 

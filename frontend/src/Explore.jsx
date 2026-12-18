@@ -82,24 +82,25 @@ function MapCenter({ center, onPick, onBounds, onMove }) {
 }
 
 // 登入後連上即時服務；斷線時定期重試並以查詢補足畫面更新。
-function useRealtime(user, center, radius, onUpdate) {
+export function useRealtime(user, center, radius, onUpdate, extraAreas) {
   const [mode, setMode] = useState("未登入");
   const update = useRef(onUpdate);
   useEffect(() => { update.current = onUpdate; }, [onUpdate]);
   useEffect(() => {
     if (!user) { setMode("未登入"); return; }
-    let socket, stopped = false, retry, polling, renew;
-    const areas = areaCells(center[0], center[1], radius);
+    let socket, stopped = false, retry, renew;
+    // 自己的店家與預約即使在地圖中心以外，也優先訂閱其區域。
+    const allAreas = [...new Set([...extraAreas, ...areaCells(center[0], center[1], radius)])];
+    const areas = allAreas.slice(0, 25);
     function fallback() {
       if (stopped) return;
       setMode("輪詢更新");
-      if (!polling) polling = setInterval(() => update.current(), 15000);
+      // App 會定期補查所有頁面，這裡只更新連線狀態。
     }
     async function connect() {
       try {
         const token = await getToken();
         if (stopped) return;
-        if (areas.length > 25) { fallback(); return; }
         socket = new WebSocket(socketUrl());
         socket.onopen = () => {
           socket.send(JSON.stringify({ type: "auth", token }));
@@ -110,12 +111,15 @@ function useRealtime(user, center, radius, onUpdate) {
           try { message = JSON.parse(event.data); } catch { return; }
           if (message.type === "ping") socket.send(JSON.stringify({ type: "pong" }));
           else if (message.type === "mode" && message.mode === "push") {
-            setMode("即時更新"); clearInterval(polling); polling = null;
+            setMode(allAreas.length > 25 ? "部分即時更新" : "即時更新");
+            // 重新連線時補查，避免斷線期間的事件遺失。
+            update.current();
           } else if (message.type === "mode") fallback();
           else if (message.type === "listing_update") update.current();
         };
         socket.onclose = () => {
           if (stopped) return;
+          clearTimeout(renew);
           fallback(); retry = setTimeout(connect, 10000);
         };
         socket.onerror = () => socket.close();
@@ -124,14 +128,13 @@ function useRealtime(user, center, radius, onUpdate) {
       } catch { fallback(); retry = setTimeout(connect, 15000); }
     }
     connect();
-    return () => { stopped = true; clearTimeout(retry); clearTimeout(renew); clearInterval(polling); socket?.close(); };
-  }, [user?.sub, center, radius]);
+    return () => { stopped = true; clearTimeout(retry); clearTimeout(renew); socket?.close(); };
+  }, [user?.sub, center, radius, extraAreas]);
   return mode;
 }
 
-export default function Explore({ user, requireLogin, revision, onReserved, center, setCenter }) {
+export default function Explore({ user, requireLogin, revision, onReserved, center, setCenter, radius, setRadius, mode, changed }) {
   const [draft, setDraft] = useState(center);
-  const [radius, setRadius] = useState(2);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [items, setItems] = useState([]);
@@ -144,7 +147,20 @@ export default function Explore({ user, requireLogin, revision, onReserved, cent
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const action = useAction();
-  const mode = useRealtime(user, center, radius, () => setRefresh(x => x + 1));
+  // 詳情開著時也重新讀取，讓份數、價格與照片跟隨最新資料。
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    let live = true;
+    api("/listings/" + selectedId).then(detail => {
+      if (live) setSelected(detail);
+    }).catch(err => {
+      if (live && err.status === 404) {
+        setSelected(null); setError("這篇貼文已無法查看，請重新選擇。");
+      }
+    });
+    return () => { live = false; };
+  }, [selectedId, revision]);
   // 畫面停止移動後分批載入範圍內的店家，避免拖曳時連續送出請求。
   useEffect(() => {
     if (!bounds) return;

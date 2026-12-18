@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 import asyncpg
@@ -35,7 +36,8 @@ async def get_user_reservations(
             l.pickup_start,
             l.pickup_end,
             s.name AS store_name,
-            s.address AS store_address
+            s.address AS store_address,
+            s.geohash5 AS store_geohash5
         FROM reservations AS r
         JOIN listings AS l ON l.id = r.listing_id
         JOIN stores AS s ON s.id = l.store_id
@@ -46,3 +48,20 @@ async def get_user_reservations(
     )
     # asyncpg.Record 轉成一般 dict，讓路由能直接建立回應資料模型。
     return [dict(row) for row in rows]
+
+
+async def get_reservation_listing_event(
+    connection: asyncpg.Connection, *, reservation_id: int
+) -> dict[str, Any] | None:
+    """核銷後讀取貼文的公開狀態，供區域即時更新使用，不包含取貨碼或個資。"""
+    row = await connection.fetchrow(
+        """
+        SELECT l.id AS listing_id, s.geohash5, l.remaining, l.status, l.version
+        FROM reservations AS r
+        JOIN listings AS l ON l.id = r.listing_id
+        JOIN stores AS s ON s.id = l.store_id
+        WHERE r.id = $1
+        """,
+        reservation_id,
+    )
+    return dict(row) if row else None

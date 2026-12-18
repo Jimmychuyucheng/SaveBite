@@ -47,6 +47,11 @@ class FakeConnection:
             raise self.error
         return self.rows
 
+    async def fetchrow(self, query: str, *args: object) -> dict[str, Any] | None:
+        """核銷後查詢公開貼文狀態，沿用假資料列。"""
+        rows = await self.fetch(query, *args)
+        return rows[0] if rows else None
+
 
 class FakeSchedulerService:
     """記錄預約排程呼叫，避免測試建立 AWS Scheduler 資源。"""
@@ -457,9 +462,12 @@ def test_cancel_reservation_maps_conflict_and_database_errors(
 def test_pickup_reservation_uses_store_owner_and_cancels_schedule(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """確認店家核銷成功後才取消排程，且不發布未變動的庫存事件。"""
+    """確認核銷後取消排程並發布公開貼文事件，不重扣庫存。"""
     events: list[str] = []
-    connection = FakeConnection([])
+    event = {
+        "listing_id": 17, "geohash5": "wsqqq", "remaining": 3, "status": "active", "version": 8
+    }
+    connection = FakeConnection([event])
     scheduler = FakeSchedulerService(events=events)
     redis = FakeRedisService(events=events)
 
@@ -487,10 +495,12 @@ def test_pickup_reservation_uses_store_owner_and_cancels_schedule(
         )
 
     assert response.status_code == 200
-    assert response.json() == {"reservation_id": 42, "scheduler_status": "cancelled"}
+    assert response.json() == {
+        "reservation_id": 42, "scheduler_status": "cancelled", "realtime_status": "published"
+    }
     assert scheduler.cancellations == [42]
-    assert redis.updates == []
-    assert events == ["database", "scheduler"]
+    assert redis.updates == [event]
+    assert events == ["database", "scheduler", "redis"]
 
 
 def test_pickup_reservation_maps_conflict_and_database_errors(
@@ -541,8 +551,30 @@ def test_pickup_reservation_keeps_success_when_schedule_cancellation_fails(
         )
 
     assert response.status_code == 200
-    assert response.json() == {"reservation_id": 42, "scheduler_status": "failed"}
+    assert response.json() == {
+        "reservation_id": 42, "scheduler_status": "failed", "realtime_status": "failed"
+    }
     assert scheduler.cancellations == [42]
+
+
+def test_pickup_keeps_success_when_realtime_publish_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Redis 故障時，已完成的核銷仍成功，讓前端之後補查。"""
+
+    async def fake_pickup(*args: Any, **kwargs: Any) -> int:
+        return kwargs["reservation_id"]
+
+    monkeypatch.setattr(reservations_module, "pickup_reservation", fake_pickup)
+    event = {
+        "listing_id": 17, "geohash5": "wsqqq", "remaining": 3, "status": "active", "version": 8
+    }
+    redis = FakeRedisService(error=True)
+    with make_client(FakeConnection([event]), redis_service=redis) as client:
+        response = client.post("/reservations/42/pickup", json={"pickup_code": "AB2345"})
+    assert response.status_code == 200
+    assert response.json()["realtime_status"] == "failed"
+    assert redis.updates == [event]
 
 
 def test_pickup_reservation_rejects_bad_identity_or_payload(

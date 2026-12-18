@@ -3,11 +3,16 @@ import { api, uploadPhoto } from "./api";
 import { ErrorText, Field, formatDate, localDateInput, Modal, useAction } from "./ui";
 
 // 只有登入者能查看自己的預約；取消使用預約 ID，核銷由店家工作台處理。
-export function Reservations({ revision, changed }) {
+export function Reservations({ revision, changed, updateAreas }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const action = useAction();
+  // 訂閱自己的預約所在區域；離開頁面後釋放額外訂閱。
+  useEffect(() => {
+    updateAreas(items.filter(item => item.reservation_status === "held").map(item => item.store_geohash5));
+  }, [items, updateAreas]);
+  useEffect(() => () => updateAreas([]), [updateAreas]);
   useEffect(() => {
     let live = true;
     api("/me/reservations", { auth: true }).then(r => { if (live) setItems(r.items); })
@@ -143,13 +148,18 @@ function ListingOperation({ operation, close, saved }) {
   </form></Modal>;
 }
 
-export function Provider({ revision, changed, center }) {
+export function Provider({ revision, changed, center, updateAreas }) {
   const [stores, setStores] = useState([]);
   const [listings, setListings] = useState([]);
   const [error, setError] = useState("");
   const [modal, setModal] = useState(null);
   const [reload, setReload] = useState(0);
   const [notice, setNotice] = useState("");
+  // 店家可能不在目前地圖中心，加入自己的店家區域。
+  useEffect(() => {
+    updateAreas(stores.map(store => store.geohash5));
+  }, [stores, updateAreas]);
+  useEffect(() => () => updateAreas([]), [updateAreas]);
   useEffect(() => {
     let live = true;
     Promise.all([api("/stores", { auth: true }), api("/listings/mine", { auth: true })])

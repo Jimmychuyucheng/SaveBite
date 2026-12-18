@@ -123,6 +123,8 @@ try {
       constructor(url, ...args) {
         if (String(url).endsWith("/ws")) {
           const fake = { send() {}, close() { this.onclose?.(); } };
+          // 測試可從瀏覽器注入一則區域更新，模擬 Redis 經 WebSocket 轉送。
+          window.pushListingUpdate = () => fake.onmessage?.({ data: '{"type":"listing_update"}' });
           setTimeout(() => { fake.onopen?.(); fake.onmessage?.({data:'{"type":"mode","mode":"push"}'}); }, 20);
           return fake;
         }
@@ -214,6 +216,14 @@ try {
   await waitFor(() => evaluate('document.body.textContent.includes("即時更新")'), "WebSocket");
   await waitFor(() => evaluate('[...document.querySelectorAll(".listing-card")].length > 0'), "貼文清單");
   await evaluate('document.querySelector(".listing-card").click()');
+  // 詳情開啟時收到事件，也應重新讀取剩餘份數。
+  await waitFor(() => evaluate('document.querySelector("[role=dialog]") !== null'), "貼文詳情");
+  listing.remaining = 4;
+  await evaluate('window.pushListingUpdate()');
+  await waitFor(() => evaluate('document.body.textContent.includes("預約份數（剩 4 份）")'), "即時更新詳情");
+  const beforeFocus = listingQueries.length;
+  await evaluate('window.dispatchEvent(new Event("focus"))');
+  await waitFor(() => listingQueries.length > beforeFocus, "回到分頁補查");
   await click("確認預約"); await click("取消預約");
   // 瀏覽器確認視窗由 CDP 自動接受。
   assert(calls.includes("POST /listings/9/reservations"));
