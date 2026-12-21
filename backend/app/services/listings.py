@@ -185,7 +185,13 @@ async def search_map_stores(
         ORDER BY s.id
         LIMIT $7
         """,
-        south, north, west, east, after_id, food_type, limit,
+        south,
+        north,
+        west,
+        east,
+        after_id,
+        food_type,
+        limit,
     )
     return [dict(row) for row in rows]
 

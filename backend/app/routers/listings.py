@@ -404,8 +404,14 @@ async def get_map_stores(
     try:
         # 多查一筆，用來判斷是否還有下一批。
         rows = await search_map_stores(
-            connection, south=south, north=north, west=west, east=east,
-            after_id=after_id, limit=limit + 1, food_type=food_type,
+            connection,
+            south=south,
+            north=north,
+            west=west,
+            east=east,
+            after_id=after_id,
+            limit=limit + 1,
+            food_type=food_type,
         )
     except DB_UNAVAILABLE_ERRORS as exc:
         logger.warning("地圖店家查詢時資料庫不可用：%s", type(exc).__name__)
@@ -433,10 +439,12 @@ async def list_owned_listings(
     except DB_UNAVAILABLE_ERRORS as exc:
         raise HTTPException(status_code=503, detail="目前無法查詢店家貼文") from exc
     storage = request.app.state.photo_storage_service
-    urls = await asyncio.gather(*(
-        _create_photo_url(storage, listing_id=int(row["id"]), photo_key=row["photo_key"])
-        for row in rows
-    ))
+    urls = await asyncio.gather(
+        *(
+            _create_photo_url(storage, listing_id=int(row["id"]), photo_key=row["photo_key"])
+            for row in rows
+        )
+    )
     return [
         ListingDetailResponse(**_listing_response_fields(row, url))
         for row, url in zip(rows, urls, strict=True)
