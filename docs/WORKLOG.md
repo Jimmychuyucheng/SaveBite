@@ -155,6 +155,11 @@
 - 結果：UPDATE_COMPLETE，CORS 為 PUT／POST／GET，tag 保留
 ---
 
+### 2026-12-21 截圖完成後刪除 savebite-runtime ✅
+- 使用者截好網頁、CloudWatch 與花費畫面後，刪除 `savebite-runtime`（DELETE_COMPLETE）
+- 確認沒有殘留的 RDS、手動快照、EIP、NAT、EC2、ElastiCache、ALB；只剩免費的 `savebite-network`、`savebite-base`
+- 尚未清除：3 個 Cognito 測試帳號（exp-provider、exp-consumer1、exp-consumer2）、artifacts bucket 的 `loadtest/` 物件（皆不計費或費用極低）
+
 ## 4. 驗證與實驗
 
 ### 2026-11-27 Scheduler + LabRole 驗證 ✅
@@ -326,6 +331,9 @@
 - [x] 審查並合併 B 的前後端整合（PR #12）、修 WebSocket、ruff 格式；base 照片 bucket CORS 加 POST
 - [ ] PR #7（runtime 部署與刪除腳本）解衝突：#10、#11、#12 都改過 `runtime.yaml`、`package-backend.sh`
 - [x] 期末報告英文草稿與 Well-Architected 自評表草稿（12-21，存在本機 `report/`，不進 git；圖表在 `docs/report/figures/`）
-- [ ] 補報告與自評表的 TODO：組員資料、網頁與 CloudWatch 截圖、花費截圖、團隊照片、YouTube 連結；英文簡報
+- [x] 英文簡報（15 頁，含講稿）與個人報告草稿（C）
+- [ ] 補報告與自評表的 TODO：組員資料、截圖、團隊照片、YouTube 連結
+- [ ] demo 影片：組員用自己的 Learner Lab 依 `docs/CONSOLE_SETUP.md` 部署後錄製，錄完當天刪除 runtime
 - [x] 實驗一～三與功能、Lambda 測試（12-21，見 `docs/report/experiment-results.md`）
-- [ ] 截網頁、CloudWatch dashboard、Learner Lab 花費畫面後刪除 `savebite-runtime` 與測試帳號
+- [x] 截圖後刪除 `savebite-runtime`（12-21）
+- [ ] 刪除 Cognito 測試帳號與 artifacts bucket 的 `loadtest/` 物件
