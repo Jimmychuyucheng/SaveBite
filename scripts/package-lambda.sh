@@ -41,7 +41,8 @@ rm -rf "$PKG_DIR" "$ZIP_PATH"
 mkdir -p "$PKG_DIR"
 
 # 匯出僅含執行期依賴的 requirements（不含 dev 的 boto3/pytest/ruff），確保為純 Python 套件
-REQ_TMP="$(mktemp -t savebite-lambda-req).txt"
+# Git Bash 的 mktemp 需要至少六個 X 才能建立唯一的暫存檔。
+REQ_TMP="$(mktemp -t savebite-lambda-req.XXXXXX)"
 trap 'rm -f "$REQ_TMP"' EXIT
 
 (
@@ -64,7 +65,21 @@ cp "${REPO_ROOT}/lambda/release/index.py" "${PKG_DIR}/index.py"
 (
   cd "$PKG_DIR"
   # 注意：必須保留 *.dist-info（pg8000 依賴的 scramp 會在 import 時讀取 package metadata）
-  zip -qr "$ZIP_PATH" . -x "*/__pycache__/*" "*.pyc"
+  if command -v zip >/dev/null 2>&1; then
+    zip -qr "$ZIP_PATH" . -x "*/__pycache__/*" "*.pyc"
+  else
+    # Windows 的 Git Bash 可能沒有 zip，改用 Python 內建功能建立相同結構。
+    uv run --no-project --python 3.12 python - "$ZIP_PATH" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
+    for path in Path(".").rglob("*"):
+        if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
+            archive.write(path, path.as_posix())
+PY
+  fi
 )
 
 SIZE_KB="$(du -k "$ZIP_PATH" | cut -f1)"

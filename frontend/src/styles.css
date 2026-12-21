@@ -1,0 +1,90 @@
+/* 全站共用色彩、文字與按鈕。 */
+:root {
+  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  color: #26372c;
+  background: #f7f8f3;
+  --green: #34754c;
+  --line: #dfe6dc;
+  --muted: #667568;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 340px; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; padding: 8px 13px; background: white; color: inherit; }
+button:hover:not(:disabled) { border-color: var(--green); background: #f0f6ef; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #589b69; outline-offset: 2px; }
+button.primary { background: var(--green); border-color: var(--green); color: white; }
+button.primary:hover:not(:disabled) { background: #28603d; }
+h1, h2, p { margin-top: 0; }
+.muted, small { color: var(--muted); }
+.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar { background: white; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 24px; padding: 12px 3%; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 7px; border: 0; font-size: 24px; font-weight: 800; letter-spacing: -1.2px; padding: 0; }
+.brand-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: white; background: var(--green); }
+.brand-dot { color: var(--green); margin-left: -7px; }
+.main-nav, .header-actions, .toolbar, .filter-row, .tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.main-nav button { display: flex; align-items: center; gap: 6px; border-color: transparent; }
+.main-nav .nav-active, .tabs .active { color: var(--green); background: #eaf3e8; border-color: #c6dcc8; }
+.header-actions { margin-left: auto; }
+.user-email { max-width: 230px; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
+.explore-layout { display: grid; grid-template-columns: minmax(330px, 39%) 1fr; flex: 1; min-height: 650px; }
+.discovery-panel { padding: 30px clamp(18px, 3vw, 44px); background: #fff; border-right: 1px solid var(--line); }
+.eyebrow { font-weight: 700; color: var(--green); font-size: 13px; letter-spacing: .08em; }
+.discovery-panel h1 { font-size: clamp(30px, 3.1vw, 49px); line-height: 1.16; margin: 12px 0; letter-spacing: -.05em; }
+.discovery-panel em { color: var(--green); font-style: normal; }
+.searchbox { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); padding: 8px 12px; border-radius: 9px; margin: 20px 0 12px; }
+.searchbox input { border: 0; outline: 0; width: 100%; }
+.filter-row { align-items: end; }
+.filter-row .field:first-child { flex: 1; }
+.results-head, .panel-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.results-head { border-top: 1px solid var(--line); padding: 16px 0 8px; margin-top: 18px; }
+.listing-card { display: flex; text-align: left; width: 100%; align-items: center; gap: 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 4px; }
+.listing-card > span:last-child { display: grid; gap: 4px; }
+.listing-card strong { font-size: 17px; }
+.listing-photo, .food-art { width: 76px; height: 76px; border-radius: 12px; object-fit: cover; flex-shrink: 0; }
+.food-art { display: grid; place-items: center; background: #f3e8d7; font-size: 35px; }
+.map-panel { position: relative; min-height: 420px; }
+.map-canvas { height: 100%; min-height: 420px; z-index: 0; }
+.map-actions { position: absolute; z-index: 500; top: 14px; left: 14px; right: 14px; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; pointer-events: none; }
+.map-actions > * { pointer-events: auto; background: white; border-radius: 8px; padding: 8px; }
+.map-actions span { display: flex; align-items: center; gap: 4px; font-size: 12px; box-shadow: 0 1px 5px #0002; }
+.map-pin { background: var(--green); color: white; border-radius: 50% 50% 50% 6px; width: 36px; height: 36px; display: grid; place-items: center; border: 2px solid white; box-shadow: 0 2px 5px #0003; }
+/* 表單、工作台和預約清單共用的版面。 */
+.page-wrap { width: min(1000px, 94%); margin: 32px auto; flex: 1; }
+.page-wrap h1 { margin-bottom: 6px; }
+.panel-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 24px; }
+.panel { background: white; border: 1px solid var(--line); border-radius: 13px; padding: 18px; }
+.panel p { margin: 8px 0; }
+.badge { background: #eaf3e8; color: var(--green); border-radius: 20px; padding: 4px 10px; font-size: 12px; }
+.toolbar { margin: 14px 0; }
+.field { display: flex; flex-direction: column; gap: 5px; font-size: 14px; font-weight: 600; min-width: 0; }
+.field input, .field select, .field textarea { width: 100%; min-width: 0; border: 1px solid var(--line); background: white; border-radius: 7px; padding: 9px; color: #26372c; font-weight: 400; }
+.field textarea { min-height: 75px; resize: vertical; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.full-field { grid-column: 1 / -1; }
+.modal-backdrop { position: fixed; inset: 0; background: #17251d80; z-index: 1100; display: grid; place-items: center; padding: 14px; }
+.modal { width: min(520px, 100%); max-height: 92vh; overflow: auto; background: white; border-radius: 15px; box-shadow: 0 15px 50px #14271e40; padding: 22px; }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; }
+.modal-heading h2 { margin: 0; font-size: 21px; }
+.icon-button { display: grid; place-items: center; padding: 7px; }
+.tabs { margin-bottom: 16px; }
+.detail-photo { width: 100%; max-height: 240px; object-fit: contain; border-radius: 9px; background: #f4f6f0; }
+.error-message, .notice, .global-notice { padding: 10px 12px; border-radius: 8px; margin: 0 0 10px; }
+.error-message { background: #fff0eb; color: #923b24; }
+.notice, .global-notice { background: #e9f4e8; color: #28603d; }
+.global-notice { margin: 8px 3%; display: flex; justify-content: space-between; align-items: center; }
+.site-footer { text-align: center; padding: 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); background: white; }
+@media (max-width: 760px) {
+  .topbar { gap: 10px; padding: 10px 14px; }
+  .main-nav { order: 3; width: 100%; gap: 4px; }
+  .main-nav button { flex: 1; padding: 7px 4px; font-size: 12px; justify-content: center; }
+  .main-nav svg { width: 14px; }
+  .user-email { max-width: 130px; }
+  .explore-layout { display: flex; flex-direction: column; }
+  .map-panel { order: -1; height: 330px; min-height: 330px; }
+  .map-canvas { min-height: 330px; }
+  .discovery-panel { padding: 20px 16px; }
+  .page-wrap { margin: 20px auto; }
+  .modal { padding: 16px; }
+}
