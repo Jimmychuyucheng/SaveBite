@@ -42,7 +42,14 @@ BUCKET=$(aws cloudformation describe-stacks --profile "$PROFILE" --region "$REGI
   --query "Stacks[0].Outputs[?OutputKey=='ArtifactBucketName'].OutputValue" --output text)
 SHA=$(git rev-parse --short=12 HEAD)
 KEY="releases/backend-${SHA}.tar.gz"
-tar -czf "$TMP_DIR/backend.tar.gz" -C "$TMP_DIR/package" backend db
+# macOS 的 tar 會把檔案屬性另存成 ._* 檔一起打包；migration runner 會把
+# ._001_initial_schema.sql 當成 SQL 讀取而失敗（UnicodeDecodeError），所以關掉。
+COPYFILE_DISABLE=1 tar -czf "$TMP_DIR/backend.tar.gz" -C "$TMP_DIR/package" backend db
+# 保險：確認壓縮檔裡沒有 ._* 檔。
+if tar -tzf "$TMP_DIR/backend.tar.gz" | grep -q '/\._'; then
+  echo "錯誤：壓縮檔含有 macOS ._* 檔，停止上傳。" >&2
+  exit 1
+fi
 aws s3 cp "$TMP_DIR/backend.tar.gz" "s3://${BUCKET}/${KEY}" --profile "$PROFILE" --region "$REGION" --only-show-errors
 
 echo "已上傳 s3://${BUCKET}/${KEY}"
