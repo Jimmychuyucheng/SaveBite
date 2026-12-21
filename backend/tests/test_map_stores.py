@@ -15,8 +15,14 @@ class FakeMapConnection:
         self.query = ""
         self.rows = [
             {
-                "id": i, "name": f"店家 {i}", "category": None, "address": "測試地址",
-                "lat": 25.03, "lng": 121.56, "phone": None, "opening_hours": None,
+                "id": i,
+                "name": f"店家 {i}",
+                "category": None,
+                "address": "測試地址",
+                "lat": 25.03,
+                "lng": 121.56,
+                "phone": None,
+                "opening_hours": None,
                 "listing_count": 2,
             }
             for i in (1, 2)
@@ -37,8 +43,14 @@ def test_map_bounds_and_pagination():
     with TestClient(app) as client:
         response = client.get(
             "/listings/map",
-            params={"south": 20, "north": 30, "west": 170, "east": -170,
-                    "limit": 1, "food_type": "bento"},
+            params={
+                "south": 20,
+                "north": 30,
+                "west": 170,
+                "east": -170,
+                "limit": 1,
+                "food_type": "bento",
+            },
         )
     assert response.status_code == 200
     assert response.json()["next_after_id"] == 1

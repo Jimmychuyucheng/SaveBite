@@ -47,9 +47,14 @@ def test_owned_stores_and_listings_use_verified_user(monkeypatch):
 
 def test_notification_preferences_do_not_expose_sns_arn(monkeypatch):
     """偏好只回傳表單需要的欄位，查詢範圍由登入者決定。"""
-    get_preferences = AsyncMock(return_value={
-        "lat": 25.0, "lng": 121.0, "radius_km": 2, "food_types": ["便當"],
-    })
+    get_preferences = AsyncMock(
+        return_value={
+            "lat": 25.0,
+            "lng": 121.0,
+            "radius_km": 2,
+            "food_types": ["便當"],
+        }
+    )
     monkeypatch.setattr(subscriptions, "get_subscription_preferences", get_preferences)
     with make_client() as client:
         response = client.get("/subscriptions")

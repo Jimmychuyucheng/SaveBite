@@ -465,7 +465,11 @@ def test_pickup_reservation_uses_store_owner_and_cancels_schedule(
     """確認核銷後取消排程並發布公開貼文事件，不重扣庫存。"""
     events: list[str] = []
     event = {
-        "listing_id": 17, "geohash5": "wsqqq", "remaining": 3, "status": "active", "version": 8
+        "listing_id": 17,
+        "geohash5": "wsqqq",
+        "remaining": 3,
+        "status": "active",
+        "version": 8,
     }
     connection = FakeConnection([event])
     scheduler = FakeSchedulerService(events=events)
@@ -496,7 +500,9 @@ def test_pickup_reservation_uses_store_owner_and_cancels_schedule(
 
     assert response.status_code == 200
     assert response.json() == {
-        "reservation_id": 42, "scheduler_status": "cancelled", "realtime_status": "published"
+        "reservation_id": 42,
+        "scheduler_status": "cancelled",
+        "realtime_status": "published",
     }
     assert scheduler.cancellations == [42]
     assert redis.updates == [event]
@@ -552,7 +558,9 @@ def test_pickup_reservation_keeps_success_when_schedule_cancellation_fails(
 
     assert response.status_code == 200
     assert response.json() == {
-        "reservation_id": 42, "scheduler_status": "failed", "realtime_status": "failed"
+        "reservation_id": 42,
+        "scheduler_status": "failed",
+        "realtime_status": "failed",
     }
     assert scheduler.cancellations == [42]
 
@@ -567,7 +575,11 @@ def test_pickup_keeps_success_when_realtime_publish_fails(
 
     monkeypatch.setattr(reservations_module, "pickup_reservation", fake_pickup)
     event = {
-        "listing_id": 17, "geohash5": "wsqqq", "remaining": 3, "status": "active", "version": 8
+        "listing_id": 17,
+        "geohash5": "wsqqq",
+        "remaining": 3,
+        "status": "active",
+        "version": 8,
     }
     redis = FakeRedisService(error=True)
     with make_client(FakeConnection([event]), redis_service=redis) as client:

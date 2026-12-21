@@ -141,15 +141,22 @@ def test_refresh_returns_new_tokens_and_maps_invalid_credentials() -> None:
 
 def test_refresh_preserves_or_rotates_refresh_token() -> None:
     """Cognito 未輪替時保留舊更新憑證，有輪替時採用新憑證。"""
-    settings = Settings(database_url="postgresql://test:test@localhost/test",
-                        cognito_app_client_id="test-client")
+    settings = Settings(
+        database_url="postgresql://test:test@localhost/test", cognito_app_client_id="test-client"
+    )
     service = CognitoService(settings)
-    call = AsyncMock(side_effect=[
-        {"AuthenticationResult": {"IdToken": "id", "AccessToken": "access"}},
-        {"AuthenticationResult": {
-            "IdToken": "id2", "AccessToken": "access2", "RefreshToken": "new"
-        }},
-    ])
+    call = AsyncMock(
+        side_effect=[
+            {"AuthenticationResult": {"IdToken": "id", "AccessToken": "access"}},
+            {
+                "AuthenticationResult": {
+                    "IdToken": "id2",
+                    "AccessToken": "access2",
+                    "RefreshToken": "new",
+                }
+            },
+        ]
+    )
     service._call = call
     assert asyncio.run(service.refresh("old"))["refresh_token"] == "old"
     assert asyncio.run(service.refresh("old"))["refresh_token"] == "new"

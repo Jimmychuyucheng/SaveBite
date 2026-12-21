@@ -82,6 +82,8 @@
 | 12-05 | **完成日是 12/17**（原文件寫 12/23 繳交，已更正） | 組長確認團隊分工表上的時程 |
 | 12-05 | ARCHITECTURE.md §10 改成分工表（範圍與負責指標），並寫明「AWS 資源由 C 的模板建立，A、B 只寫程式」 | 對齊組長提供的分工表；避免組員到 Console 重複建資源 |
 
+| 12-21 | 完成日延到 12/23 | 老師延長一週 |
+| 12-21 | 只用 HTTP 列為已知取捨，寫進 Well-Architected 自評的安全性 | Learner Lab 不能用 CloudFront、沒有網域申請 ACM 憑證；瀏覽器定位在 HTTP 下不能用，改點地圖 |
 ---
 
 ## 3. AWS 基礎設施
@@ -146,6 +148,11 @@
 - 這段期間 Lab 憑證過期（8 天沒開 Lab），組長重新貼上後繼續
 - scratchpad 裡的 cfn-lint venv 被部分清除，改建新的 venv 檢查
 
+
+### 2026-12-21 savebite-base 照片 bucket CORS 加上 POST
+- PR #12 的前端用 presigned POST 上傳照片，已部署的 bucket 只允許 PUT、GET，不更新會被瀏覽器擋下
+- 先用 change set 預覽：第一次沒帶 `--tags project=savebite`，會移除所有資源的 tag，刪掉重建；第二次只有 `PhotoBucket` Modify、不替換
+- 結果：UPDATE_COMPLETE，CORS 為 PUT／POST／GET，tag 保留
 ---
 
 ## 4. 驗證與實驗
@@ -224,6 +231,13 @@
 - **實測抓出的打包問題並修正**：首版 `package-lambda.sh` 排除 `*.dist-info/*` 導致 `pg8000` 依賴的 `scramp` 在 Lambda 匯入時報 `No package metadata was found for scramp`；改為保留 `*.dist-info` 後以 `scripts/package-lambda.sh --deploy` 更新即解決
 - **正式 Lambda `savebite-release` 實測**：呼叫 `{"type": "sweep"}` 成功釋出逾時預約（1 筆）、下架過期貼文（1 筆）、發布至 ElastiCache Redis（`redis_published: 2`、`errors: 0`）；二次呼叫與單筆 `{"reservation_id": 11}`／`{"listing_id": 54}` 皆驗證冪等；清空測試期間產生的 DLQ 訊息後刪除 `savebite-runtime`
 
+
+### 2026-12-21 審查並合併 PR #12（B：前後端整合）✅
+- 後端測試 3 個失敗（`test_websocket.py`），換 Starlette 1.6／1.10 一樣失敗，確認是程式問題：主迴圈每輪取消等待中的 receive，可能丟掉瀏覽器訊息（例如換訂閱區域）
+- 在 B 的 branch 補 commit `8cc92d1`：等待工作跨迴圈沿用、結束時才取消並改用 `asyncio.wait`、`close_pubsub` 放進 `finally`；PR 上留言告知 B
+- 確認 CLAUDE.md 規則：預約呼叫 A 的 `reserve_listing`（條件 UPDATE）、Redis 發布在 COMMIT 後且逾時 200 ms 失敗只記錄、`/health` 不檢查 RDS／Redis
+- 結果：後端 170 個測試通過、前端 `npm run build` 成功、三個模板 `validate-template` 通過；squash 合併 `103fbc2`
+- 另修 7 個檔案的 ruff 格式（`fix/ruff-format`）
 ---
 
 ## 5. Git 與工作流程
@@ -245,6 +259,8 @@
 | 11-27 | runtime 第二段 | `infra/runtime-data` → PR #5（squash 合併 `cf4c467`） |
 | 12-05 | runtime 第三段：監控 | `infra/monitoring` |
 
+| 12-21 | B 的前後端整合（含 WebSocket 修正 `8cc92d1`） | `feat/listings-map` → PR #12（squash 合併 `103fbc2`） |
+| 12-21 | 後端 ruff 格式 | `fix/ruff-format` |
 ---
 
 ## 6. 本機開發
@@ -278,7 +294,7 @@
 
 ## 7. 待辦
 
-**完成日 12/17**（12-05 起算剩 12 天）。
+**完成日 12/23**（原 12/17，延一週；12-21 起算剩 2 天）。
 
 - [x] 完成 Scheduler 驗證，把結果寫回 ARCHITECTURE.md §6.3、§11 和 CONSOLE_SETUP.md
 - [x] 刪除 Scheduler 驗證的暫時資源
@@ -298,4 +314,7 @@
 - [x] Lambda 正式程式與 EventBridge Scheduler 服務（**A 組員**負責：`lambda/release/index.py`、`backend/app/services/scheduler.py`、`scripts/package-lambda.sh`、`runtime.yaml` 一次部署，已於 12-14 完成 AWS 全鏈路實測）
 - [ ] 應用程式改用非主帳號連 DB（目前用 RDS 主帳號 `savebite_admin`），待與 C 討論是否於收尾前調整
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost
+- [x] 審查並合併 B 的前後端整合（PR #12）、修 WebSocket、ruff 格式；base 照片 bucket CORS 加 POST
+- [ ] PR #7（runtime 部署與刪除腳本）解衝突：#10、#11、#12 都改過 `runtime.yaml`、`package-backend.sh`
+- [ ] 期末報告與 Well-Architected 自評表（等老師的規範）
 - [ ] 實驗一（`NatGatewayCount=2`，A 的 k6 腳本 `load-tests/availability.js` 已備妥，待與 C 共同執行）

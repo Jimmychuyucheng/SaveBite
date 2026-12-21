@@ -48,8 +48,14 @@ async def test_map_store_query_with_postgresql(settings: Settings):
     try:
         for west, east in ((121.54, 121.59), (170.0, -170.0)):
             rows = await search_map_stores(
-                conn, south=20.0, north=30.0, west=west, east=east,
-                after_id=0, limit=10, food_type=None,
+                conn,
+                south=20.0,
+                north=30.0,
+                west=west,
+                east=east,
+                after_id=0,
+                limit=10,
+                food_type=None,
             )
             assert isinstance(rows, list)
     finally:
