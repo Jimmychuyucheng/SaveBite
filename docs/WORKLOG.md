@@ -238,6 +238,15 @@
 - 確認 CLAUDE.md 規則：預約呼叫 A 的 `reserve_listing`（條件 UPDATE）、Redis 發布在 COMMIT 後且逾時 200 ms 失敗只記錄、`/health` 不檢查 RDS／Redis
 - 結果：後端 170 個測試通過、前端 `npm run build` 成功、三個模板 `validate-template` 通過；squash 合併 `103fbc2`
 - 另修 7 個檔案的 ruff 格式（`fix/ruff-format`）
+
+### 2026-12-21 實驗規格部署與全部實驗 ✅（詳見 `docs/report/experiment-results.md`）
+- 建立 `savebite-runtime`（NAT × 2、RDS Multi-AZ，13:40～14:00）；EC2 開機 migration 因打包含 macOS `._*` 檔失敗，SSM 補跑後修正打包腳本（PR #14）
+- 功能測試全通過；Scheduler → Lambda 的到期下架與逾時釋出都在 AWS 實測通過
+- 即時同步 p95 291 ms（目標 < 1 秒）
+- 實驗一：終止 EC2／模擬 AZ-a 故障，服務持續但約 16～21 秒內約一半請求失敗（錯誤率 1.05～1.39%）；縮短健康檢查無改善，已改回
+- 實驗二：RDS 容錯移轉使用者受影響約 12 秒（回 503 後自動恢復）；Redis 重開時 API 全數 200、WebSocket 7 秒後重連
+- 實驗三：1,000 人搶 10 份，條件 UPDATE 超賣 0（3 輪），天真寫法超賣 12～39；吞吐量受測試端網路限制，伺服器端回應約 5 ms
+- 新增 `load-tests/realtime-latency.mjs`（量即時同步延遲）；建立 3 個 Cognito 測試帳號 `exp-*@savebite.example`（刪 stack 時一併刪除）
 ---
 
 ## 5. Git 與工作流程
@@ -317,4 +326,5 @@
 - [x] 審查並合併 B 的前後端整合（PR #12）、修 WebSocket、ruff 格式；base 照片 bucket CORS 加 POST
 - [ ] PR #7（runtime 部署與刪除腳本）解衝突：#10、#11、#12 都改過 `runtime.yaml`、`package-backend.sh`
 - [ ] 期末報告與 Well-Architected 自評表（等老師的規範）
-- [ ] 實驗一（`NatGatewayCount=2`，A 的 k6 腳本 `load-tests/availability.js` 已備妥，待與 C 共同執行）
+- [x] 實驗一～三與功能、Lambda 測試（12-21，見 `docs/report/experiment-results.md`）
+- [ ] 截網頁、CloudWatch dashboard、Learner Lab 花費畫面後刪除 `savebite-runtime` 與測試帳號
