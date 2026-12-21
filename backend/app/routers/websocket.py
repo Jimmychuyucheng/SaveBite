@@ -118,20 +118,22 @@ async def websocket_updates(websocket: WebSocket) -> None:
             # None 是內部停止標記，主流程收到後會通知前端改用輪詢。
             await event_queue.put(None)
 
+    # 兩個等待工作跨迴圈沿用，只有完成後才重建。若每輪都取消「等瀏覽器訊息」的工作，
+    # Redis 事件或心跳逾時剛好發生時，瀏覽器送來的訊息（例如換訂閱區域）可能被丟掉。
+    receive_task: asyncio.Task[Any] | None = None
+    event_task: asyncio.Task[str | None] | None = None
     try:
         while True:
-            # 同時等待瀏覽器指令或 Redis 事件；先完成的一方先處理，另一個等待工作取消。
-            receive_task = asyncio.create_task(websocket.receive_json())
-            event_task = asyncio.create_task(event_queue.get())
-            done, pending = await asyncio.wait(
+            # 同時等待瀏覽器指令或 Redis 事件；先完成的一方先處理，另一個留到下一輪繼續等。
+            if receive_task is None or receive_task.done():
+                receive_task = asyncio.create_task(websocket.receive_json())
+            if event_task is None or event_task.done():
+                event_task = asyncio.create_task(event_queue.get())
+            done, _ = await asyncio.wait(
                 {receive_task, event_task},
                 return_when=asyncio.FIRST_COMPLETED,
                 timeout=HEARTBEAT_INTERVAL_SECONDS,
             )
-            for task in pending:
-                task.cancel()
-            if pending:
-                await asyncio.gather(*pending, return_exceptions=True)
             if not done:
                 # 閒置連線每 30 秒主動 ping，維持低於 ALB 的 60 秒閒置時間。
                 await websocket.send_json({"type": "ping"})
@@ -188,10 +190,18 @@ async def websocket_updates(websocket: WebSocket) -> None:
         # 瀏覽器正常關閉分頁或網路中斷時，進入 finally 釋放 Redis 訂閱。
         return
     finally:
-        if listener_task is not None:
-            listener_task.cancel()
-            await asyncio.gather(listener_task, return_exceptions=True)
-        await redis_service.close_pubsub(pubsub)
+        # 連線結束時才取消仍在等待的工作，避免留下背景工作。
+        leftover = [task for task in (receive_task, event_task, listener_task) if task is not None]
+        for task in leftover:
+            task.cancel()
+        try:
+            if leftover:
+                # 用 asyncio.wait 而不是 gather：外層連線本身被取消時，gather 會吞掉取消來源，
+                # 讓 ASGI 伺服器（或 TestClient）以為是非預期的取消。
+                await asyncio.wait(leftover)
+        finally:
+            # 即使等待期間連線被取消，也要關閉這條連線專屬的 Redis Pub/Sub，避免連線外洩。
+            await redis_service.close_pubsub(pubsub)
 
 
 async def _send_polling_mode(websocket: WebSocket) -> None:
