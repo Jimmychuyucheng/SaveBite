@@ -325,6 +325,7 @@
 - [ ] runtime 建好後：S3 CORS 改成只允許 ALB 網址和 localhost
 - [x] 審查並合併 B 的前後端整合（PR #12）、修 WebSocket、ruff 格式；base 照片 bucket CORS 加 POST
 - [ ] PR #7（runtime 部署與刪除腳本）解衝突：#10、#11、#12 都改過 `runtime.yaml`、`package-backend.sh`
-- [ ] 期末報告與 Well-Architected 自評表（等老師的規範）
+- [x] 期末報告英文草稿與 Well-Architected 自評表草稿（12-21，存在本機 `report/`，不進 git；圖表在 `docs/report/figures/`）
+- [ ] 補報告與自評表的 TODO：組員資料、網頁與 CloudWatch 截圖、花費截圖、團隊照片、YouTube 連結；英文簡報
 - [x] 實驗一～三與功能、Lambda 測試（12-21，見 `docs/report/experiment-results.md`）
 - [ ] 截網頁、CloudWatch dashboard、Learner Lab 花費畫面後刪除 `savebite-runtime` 與測試帳號
